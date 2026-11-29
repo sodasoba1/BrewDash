@@ -1,41 +1,46 @@
 site_name: BrewDash
-site_description: User guide and setup documentation for BrewDash on LG webOS TVs
+site_description: Complete user guide for BrewDash on rooted LG webOS TVs
 site_url: https://sodasoba1.github.io/BrewDash/
 repo_url: https://github.com/sodasoba1/BrewDash
 repo_name: sodasoba1/BrewDash
 edit_uri: edit/gh-pages/site-docs/
 docs_dir: site-docs
 site_dir: site
+
 theme:
   name: material
   logo: https://raw.githubusercontent.com/sodasoba1/BrewDash/main/assets/icons/app-mark.png
   favicon: https://raw.githubusercontent.com/sodasoba1/BrewDash/main/assets/icons/icon.png
   palette:
-    - scheme: slate
-      primary: blue grey
-      accent: light green
+    - scheme: dracula
+      primary: custom
+      accent: custom
   features:
     - navigation.tabs
+    - navigation.tabs.sticky
     - navigation.sections
+    - navigation.indexes
     - navigation.top
     - navigation.footer
     - content.code.copy
     - content.action.edit
+    - content.code.annotate
     - search.suggest
     - search.highlight
+    - toc.follow
+
 nav:
   - Overview: index.md
-  - Getting started:
-      - Installation and first launch: getting-started.md
-      - Connecting services: services.md
-      - Phone and QR setup: phone-setup.md
-  - Using BrewDash:
-      - Dashboard and layout: dashboard.md
-      - Screens and controls: screens.md
-      - Online lists: online-lists.md
-  - Help:
-      - Troubleshooting: troubleshooting.md
-      - Privacy and security: privacy.md
+  - Installation: getting-started.md
+  - Services: services.md
+  - Dashboard: dashboard.md
+  - Screens & controls: screens.md
+  - Phone & QR setup: phone-setup.md
+  - Online lists: online-lists.md
+  - Troubleshooting: troubleshooting.md
+  - FAQ: faq.md
+  - Privacy & security: privacy.md
+
 markdown_extensions:
   - admonition
   - attr_list
@@ -44,11 +49,17 @@ markdown_extensions:
   - toc:
       permalink: true
   - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+      line_spans: __span
+      pygments_lang_class: true
+      use_pygments: true
   - pymdownx.superfences:
       custom_fences:
         - name: mermaid
           class: mermaid
           format: !!python/name:pymdownx.superfences.fence_code_format
+
 extra_javascript:
   - https://unpkg.com/mermaid@11/dist/mermaid.min.js
   - javascripts/mermaid.js
