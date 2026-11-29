@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>BrewDash setup</title>
+<style>
+  :root { color-scheme: dark; --bg:#0f1115; --card:#1b1f26; --hi:#262c35; --text:#fff; --muted:#9aa4ae; --accent:#5fd38d; --red:#e5534b; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width:560px; margin:0 auto; padding:20px 16px 60px; }
+  h1 { font-size:24px; margin:8px 0 4px; }
+  p.lead { color:var(--muted); margin:0 0 20px; }
+  details { background:linear-gradient(#1c3240,#191d24); border-radius:16px; margin:0 0 14px; padding:4px 16px; }
+  summary { cursor:pointer; list-style:none; padding:14px 0; display:flex; justify-content:space-between; align-items:center; }
+  summary::-webkit-details-marker { display:none; }
+  summary b { font-size:18px; }
+  summary small { color:var(--muted); }
+  .state { font-size:13px; color:var(--muted); }
+  .state.ok { color:var(--accent); }
+  .state.bad { color:var(--red); }
+  label { display:block; font-size:13px; color:var(--muted); margin:12px 0 4px; }
+  .secret { -webkit-text-security: disc; }
+  input[type=text], input[type=password], input[type=number], textarea { width:100%; padding:12px; border-radius:10px; border:1px solid #333a44; background:var(--bg); color:var(--text); font:inherit; }
+  .row { display:flex; gap:10px; }
+  .row > * { flex:1; }
+  .check { display:flex; align-items:center; gap:10px; margin:14px 0 0; color:var(--text); font-size:15px; }
+  .check input { width:20px; height:20px; }
+  .buttons { display:flex; gap:10px; margin:16px 0 14px; }
+  button { flex:1; padding:12px; border-radius:999px; border:0; font:600 15px system-ui, sans-serif; background:var(--hi); color:var(--text); }
+  button.primary { background:var(--accent); color:#0f1115; }
+  .hint { font-size:12px; color:var(--muted); margin-top:4px; }
+  section.type { background:var(--card); border-radius:16px; padding:16px; margin-top:24px; }
+  #toast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); background:var(--hi); padding:10px 18px; border-radius:999px; opacity:0; transition:opacity .2s; }
+  #toast.show { opacity:1; }
+</style>
+</head>
+<body>
+<main>
+  <h1>BrewDash setup</h1>
+  <p class="lead">Changes go straight to your TV. Saved API keys and passwords are never sent back to this page.</p>
+  <div id="services"></div>
+  <section class="type">
+    <b>Online lists</b>
+    <p class="hint">Optional keys for the Trending page: a TMDB API key or read access token (themoviedb.org, Settings, API) and a Trakt client ID (trakt.tv/oauth/applications). Leave a field empty to keep what is saved.</p>
+    <label>TMDB key <span id="tmdb-state" class="hint"></span></label>
+    <input id="tmdb" type="password" autocomplete="off">
+    <label>Trakt client ID <span id="trakt-state" class="hint"></span></label>
+    <input id="trakt" type="password" autocomplete="off">
+    <div class="buttons"><button class="primary" id="save-accounts">Save keys</button></div>
+  </section>
+  <section class="type">
+    <b>My sites</b>
+    <p class="hint">Local pages that open in the TV's browser, such as a Pi-hole or router page. Only addresses on your network are accepted.</p>
+    <div id="sites"></div>
+    <div class="row"><input id="site-name" type="text" autocomplete="off" placeholder="Name"><input id="site-url" type="text" autocomplete="off" autocapitalize="off" placeholder="http://192.168.1.20:8080"></div>
+    <div class="buttons"><button class="primary" id="add-site">Add site</button></div>
+  </section>
+  <section class="type">
+    <b>Type on the TV</b>
+    <p class="hint">When a search box is open on the TV, send text from here.</p>
+    <div class="row"><input id="typed" type="text" autocomplete="off" placeholder="Search text"><button class="primary" id="send" style="flex:0 0 96px">Send</button></div>
+  </section>
+</main>
+<div id="toast"></div>
+<script>
+"use strict";
+const token = new URLSearchParams(location.search).get("t") || "";
+const api = (path) => `${path}?t=${encodeURIComponent(token)}`;
+const toast = (text) => {
+  const t = document.getElementById("toast");
+  t.textContent = text; t.classList.add("show");
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2200);
+};
+const el = (tag, props = {}, ...children) => {
+  const node = Object.assign(document.createElement(tag), props);
+  for (const child of children) node.append(child);
+  return node;
+};
+async function post(path, body) {
+  const response = await fetch(api(path), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!response.ok) throw new Error(await response.text());
+}
+function field(name, labelText, value, type = "text", hint = "") {
+  // Secrets use a masked text field, not type=password: phone password managers ignore
+  // autocomplete=off on password fields and fill the key saved for one service into the next.
+  const secret = type === "password";
+  const input = el("input", { type: "text", name, value: value ?? "", autocomplete: "off", spellcheck: false });
+  input.autocapitalize = "off";
+  input.setAttribute("autocorrect", "off");
+  input.setAttribute("data-lpignore", "true");
+  input.setAttribute("data-1p-ignore", "true");
+  input.setAttribute("data-bwignore", "true");
+  if (secret) input.className = "secret";
+  const wrap = el("div", {}, el("label", { textContent: labelText }), input);
+  const help = el("div", { className: "hint", textContent: hint });
+  help.dataset.hint = name;
+  wrap.append(help);
+  return wrap;
+}
+function render(state) {
+  const root = document.getElementById("services");
+  root.replaceChildren();
+  for (const s of state.services) {
+    const result = (state.results || {})[s.key];
+    const status = el("span", { className: "state" + (result ? (result.ok ? " ok" : " bad") : ""), textContent: result ? result.label : (s.enabled ? "Enabled" : "Off") });
+    status.dataset.key = s.key;
+    const form = el("form");
+    form.append(
+      el("label", { className: "check" }, el("input", { type: "checkbox", name: "enabled", checked: s.enabled }), "Enabled"),
+      field("host", "IP address or hostname", s.host, "text", "For example 192.168.1.20 or nas.local"),
+      el("div", { className: "row" },
+        field("port", "Port", s.port, "number", `Empty for 80/443. Usually ${s.defaultPort}`),
+        field("base_url", "Base URL", s.baseUrl, "text", "For example /" + s.key + " (may be empty)")),
+      el("label", { className: "check" }, el("input", { type: "checkbox", name: "https", checked: s.https }), "Use HTTPS"),
+      field("api_key", s.secretLabel || "API key", "", "password", s.hasApiKey ? `Saved (${s.apiKey}). Leave empty to keep it.` : "Settings → General in the app"),
+      el("div", { className: "row" },
+        field("username", "Proxy username (optional)", s.username),
+        field("password", "Proxy password", "", "password", s.hasPassword ? "Saved. Leave empty to keep it." : "")),
+      el("div", { className: "buttons" },
+        el("button", { type: "submit", className: "primary", textContent: "Save and test" }),
+        el("button", { type: "button", textContent: "Clear API key", onclick: () => save(s.key, { clear_api_key: true }, false) })));
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const data = new FormData(form);
+      const patch = {
+        enabled: form.enabled.checked,
+        https: form.https.checked,
+        host: data.get("host"),
+        port: data.get("port"),
+        base_url: data.get("base_url"),
+        username: data.get("username"),
+      };
+      if (data.get("api_key")) patch.api_key = data.get("api_key");
+      if (data.get("password")) patch.password = data.get("password");
+      save(s.key, patch, true);
+    });
+    root.append(el("details", { open: !s.host }, el("summary", {}, el("span", {}, el("b", { textContent: s.name }), " ", el("small", { textContent: s.tagline })), status), form));
+  }
+}
+async function save(key, patch, test) {
+  try { await post("/api/service", { key, patch, test }); toast("Saved on the TV"); setTimeout(refresh, 600); }
+  catch (error) { toast("Could not save: " + error.message); }
+}
+function renderSites(sites) {
+  const root = document.getElementById("sites");
+  root.replaceChildren(...(sites || []).map((site, index) =>
+    el("div", { className: "row", style: "align-items:center;margin:8px 0" },
+      el("div", {}, el("b", { textContent: site.name }), el("div", { className: "hint", textContent: site.url })),
+      el("button", { type: "button", textContent: "Remove", style: "flex:0 0 96px", onclick: async () => {
+        try { await post("/api/sites", { action: "remove", index }); toast("Removed"); setTimeout(refresh, 500); }
+        catch (error) { toast(error.message); }
+      } }))));
+}
+async function refresh() {
+  try {
+    const state = await (await fetch(api("/api/state"))).json();
+    renderSites(state.sites);
+    if (state.accounts) {
+      document.getElementById("tmdb-state").textContent = state.accounts.tmdb;
+      document.getElementById("trakt-state").textContent = state.accounts.trakt;
+    }
+    if (!document.getElementById("services").children.length) render(state);
+    // Keep the "saved" hints current after a key is cleared or replaced.
+    for (const s of state.services) {
+      const form = [...document.querySelectorAll("#services form")][state.services.indexOf(s)];
+      if (!form) continue;
+      const key = form.querySelector('[data-hint="api_key"]');
+      if (key) key.textContent = s.hasApiKey ? `Saved (${s.apiKey}). Leave empty to keep it.` : "Not set. Copy it from the app's settings.";
+      const pass = form.querySelector('[data-hint="password"]');
+      if (pass) pass.textContent = s.hasPassword ? "Saved. Leave empty to keep it." : "";
+    }
+    for (const node of document.querySelectorAll(".state")) {
+      const result = (state.results || {})[node.dataset.key];
+      if (result) { node.textContent = result.label; node.className = "state " + (result.ok ? "ok" : "bad"); }
+    }
+  } catch { toast("The TV is not answering. Is the setup page still open?"); }
+}
+document.getElementById("save-accounts").addEventListener("click", async () => {
+  const body = {};
+  for (const id of ["tmdb", "trakt"]) {
+    const value = document.getElementById(id).value.trim();
+    if (value) body[id] = value;
+  }
+  if (!Object.keys(body).length) return toast("Nothing to save");
+  try {
+    await post("/api/accounts", body);
+    document.getElementById("tmdb").value = ""; document.getElementById("trakt").value = "";
+    toast("Saved on the TV"); setTimeout(refresh, 500);
+  } catch (error) { toast(error.message); }
+});
+document.getElementById("add-site").addEventListener("click", async () => {
+  const name = document.getElementById("site-name");
+  const url = document.getElementById("site-url");
+  try {
+    await post("/api/sites", { action: "add", name: name.value, url: url.value });
+    name.value = ""; url.value = ""; toast("Added to the TV"); setTimeout(refresh, 500);
+  } catch (error) { toast(error.message); }
+});
+document.getElementById("send").addEventListener("click", async () => {
+  const input = document.getElementById("typed");
+  if (!input.value.trim()) return;
+  try { await post("/api/type", { text: input.value }); input.value = ""; toast("Sent to the TV"); }
+  catch (error) { toast("Could not send: " + error.message); }
+});
+refresh();
+setInterval(refresh, 2500);
+</script>
+</body>
+</html>
