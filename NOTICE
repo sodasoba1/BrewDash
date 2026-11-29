@@ -1,0 +1,32 @@
+BrewDash
+Copyright 2026 The BrewDash authors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+If you use, modify or redistribute this code, keep this NOTICE file with it
+and credit the BrewDash project in your documentation or about screen, as
+section 4 of the license requires.
+
+This product includes third-party material:
+
+- Code adapted from Luma (https://github.com/ecklf/lg-luma),
+  Copyright (c) Luma contributors, MIT License (licenses/LUMA-MIT.txt):
+  the webOS build and packaging scripts, the webOS key handling and the
+  getauxval shim. Each adapted file says so at the top.
+- Inter font, Copyright 2016 The Inter Project Authors,
+  SIL Open Font License 1.1 (assets/fonts/OFL.txt).
+- Ionicons, Copyright (c) 2015-present Ionic, MIT License
+  (assets/ui-icons/LICENSE).
+
+Data sources and trademarks:
+
+- TMDB: This product uses the TMDB API but is not endorsed or certified by
+  TMDB. The TMDB logo (assets/tmdb-logo.svg, rendered to
+  assets/icons/tmdb.png) is TMDB's official, unmodified logo from
+  https://www.themoviedb.org/about/logos-attribution, used only for this
+  attribution. It is TMDB's trademark and is not covered by this project's
+  license.
+- TVmaze: TV schedule data from https://www.tvmaze.com, licensed
+  CC BY-SA 4.0.
+- AniList: anime data from https://anilist.co.
+- Trakt: most anticipated lists from https://trakt.tv.

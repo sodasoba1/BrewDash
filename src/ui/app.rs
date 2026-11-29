@@ -1,0 +1,685 @@
+//! The app: navigation rail, sections, the screen stack, toasts, connection tests and the
+//! phone companion.
+use super::{
+    Action, Ctx, Key, Screen,
+    images::Images,
+    jobs::{Jobs, Ticket},
+    screens,
+    theme::*,
+    widgets::{self, Icons},
+};
+use crate::adapters::{
+    companion::{Companion, Event},
+    storage::Storage,
+};
+use crate::core::{
+    config::{ServiceKind, Settings},
+    http::Transport,
+};
+use crate::domain::connection::{self, ConnState};
+use crate::graphics::renderer::{Rect, Renderer, Weight};
+use std::sync::Arc;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Section {
+    Dashboard,
+    Calendar,
+    Sabnzbd,
+    Radarr,
+    Sonarr,
+    Seerr,
+    Pihole,
+    Sites,
+    Settings,
+}
+
+impl Section {
+    pub const ALL: [Self; 9] = [
+        Self::Dashboard,
+        Self::Calendar,
+        Self::Sabnzbd,
+        Self::Radarr,
+        Self::Sonarr,
+        Self::Seerr,
+        Self::Pihole,
+        Self::Sites,
+        Self::Settings,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Dashboard => "Dashboard",
+            Self::Calendar => "Calendar",
+            Self::Pihole => "Pi-hole",
+            Self::Sites => "My sites",
+            Self::Sabnzbd => "SABnzbd",
+            Self::Radarr => "Radarr",
+            Self::Sonarr => "Sonarr",
+            Self::Seerr => "Seerr",
+            Self::Settings => "Settings",
+        }
+    }
+
+    pub fn icon(self) -> &'static str {
+        match self {
+            Self::Dashboard => "home-outline",
+            Self::Calendar => "calendar-outline",
+            Self::Pihole => "shield-checkmark-outline",
+            Self::Sites => "globe-outline",
+            Self::Sabnzbd => "cloud-download-outline",
+            Self::Radarr => "film-outline",
+            Self::Sonarr => "tv-outline",
+            Self::Seerr => "sparkles-outline",
+            Self::Settings => "settings-outline",
+        }
+    }
+
+    fn index(self) -> usize {
+        Self::ALL.iter().position(|s| *s == self).unwrap_or(0)
+    }
+}
+
+pub struct App {
+    pub settings: Settings,
+    storage: Option<Storage>,
+    jobs: Jobs,
+    images: Images,
+    icons: Icons,
+    sections: Vec<Option<Box<dyn Screen>>>,
+    section: Section,
+    rail: Option<usize>,
+    stack: Vec<Box<dyn Screen>>,
+    toasts: Vec<(String, f64)>,
+    companion: Option<Companion>,
+    conn: [ConnState; 5],
+    tests: [Option<Ticket<ConnState>>; 5],
+    time: f64,
+    exit_armed: f64,
+    pub quit: bool,
+}
+
+impl App {
+    pub fn new(
+        settings: Settings,
+        storage: Option<Storage>,
+        transport: Arc<dyn Transport>,
+        icons: Icons,
+    ) -> Self {
+        let mut app = Self {
+            settings,
+            storage,
+            jobs: Jobs::new(transport),
+            images: Images::default(),
+            icons,
+            sections: Section::ALL.iter().map(|_| None).collect(),
+            section: Section::Dashboard,
+            rail: None,
+            stack: Vec::new(),
+            toasts: Vec::new(),
+            companion: None,
+            conn: std::array::from_fn(|_| ConnState::NotConfigured),
+            tests: Default::default(),
+            time: 0.,
+            exit_armed: f64::NEG_INFINITY,
+            quit: false,
+        };
+        for kind in ServiceKind::ALL {
+            app.test(kind);
+        }
+        // Always open on the dashboard; with nothing set up it shows set-up cards that lead to
+        // Settings.
+        app
+    }
+
+    fn test(&mut self, kind: ServiceKind) {
+        let config = self.settings.get(kind).clone();
+        if !config.enabled {
+            self.conn[kind.index()] = ConnState::NotConfigured;
+            self.tests[kind.index()] = None;
+            return;
+        }
+        self.conn[kind.index()] = ConnState::Testing;
+        self.tests[kind.index()] =
+            Some(self.jobs.spawn(move |t| connection::test(t, kind, &config)));
+    }
+
+    pub fn toast(&mut self, message: impl Into<String>) {
+        self.toasts.push((message.into(), self.time));
+    }
+
+    fn save(&mut self, settings: Settings) {
+        let changed: Vec<ServiceKind> = ServiceKind::ALL
+            .into_iter()
+            .filter(|k| settings.get(*k) != self.settings.get(*k))
+            .collect();
+        self.settings = settings;
+        if let Some(storage) = &self.storage
+            && let Err(error) = storage.save(&self.settings)
+        {
+            self.toast(format!("Could not save settings: {error}"));
+        }
+        if let Some(companion) = &self.companion {
+            companion.update_snapshot(&self.settings);
+        }
+        self.images.retry_failed();
+        self.jobs.epoch += 1;
+        for kind in changed {
+            self.test(kind);
+        }
+    }
+
+    fn apply(&mut self, action: Action) {
+        match action {
+            Action::None => {}
+            Action::Push(screen) => self.stack.push(screen),
+            Action::Pop => {
+                self.stack.pop();
+            }
+            Action::Toast(message) => self.toast(message),
+            Action::SaveSettings(settings) => self.save(*settings),
+            Action::FocusRail => self.rail = Some(self.section.index()),
+            Action::Go(section) => {
+                self.stack.clear();
+                self.section = section;
+                self.rail = None;
+            }
+            Action::StartPhone => self.start_phone(),
+            Action::Test(kind) => self.test(kind),
+            Action::Many(actions) => {
+                for action in actions {
+                    self.apply(action);
+                }
+            }
+        }
+    }
+
+    fn start_phone(&mut self) {
+        if self.companion.as_ref().is_some_and(Companion::running) {
+            return;
+        }
+        match Companion::start(&self.settings) {
+            Ok(companion) => self.companion = Some(companion),
+            Err(error) => self.toast(error),
+        }
+    }
+
+    pub fn phone_url(&self) -> Option<&str> {
+        self.companion
+            .as_ref()
+            .filter(|c| c.running())
+            .map(|c| c.url.as_str())
+    }
+
+    fn section_screen(&mut self) -> &mut Box<dyn Screen> {
+        let index = self.section.index();
+        let section = self.section;
+        self.sections[index].get_or_insert_with(|| screens::make(section))
+    }
+
+    /// Runs `f` with the context and a screen: the top of the stack, or the current section.
+    fn with_top<R>(&mut self, f: impl FnOnce(&mut dyn Screen, &mut Ctx) -> R) -> R {
+        self.section_screen();
+        let phone = self
+            .companion
+            .as_ref()
+            .filter(|c| c.running())
+            .map(|c| c.url.clone());
+        let Self {
+            settings,
+            jobs,
+            images,
+            icons,
+            conn,
+            stack,
+            sections,
+            section,
+            time,
+            ..
+        } = self;
+        let mut ctx = Ctx {
+            settings,
+            jobs,
+            images,
+            icons,
+            time: *time,
+            phone: phone.as_deref(),
+            conn,
+        };
+        let screen: &mut dyn Screen = match stack.last_mut() {
+            Some(top) => top.as_mut(),
+            None => sections[section.index()]
+                .as_mut()
+                .expect("section created")
+                .as_mut(),
+        };
+        f(screen, &mut ctx)
+    }
+
+    /// The Magic Remote pointer moved to (x, y) in logical pixels: focus what is under it.
+    pub fn pointer(&mut self, x: f32, y: f32) -> bool {
+        let Some(hit) = super::hit_at(x, y) else {
+            return false;
+        };
+        if hit.zone == super::zone::RAIL {
+            if self.stack.is_empty() {
+                self.rail = Some(hit.index);
+            }
+            return self.stack.is_empty();
+        }
+        if self.stack.is_empty() {
+            self.rail = None;
+        }
+        self.with_top(|screen, ctx| screen.point(hit, ctx))
+    }
+
+    /// A pointer click: focus the target, then choose it.
+    pub fn click(&mut self, x: f32, y: f32) {
+        if self.pointer(x, y) {
+            self.key(Key::Ok);
+        }
+    }
+
+    pub fn key(&mut self, key: Key) {
+        if self.stack.is_empty()
+            && let Some(focus) = self.rail
+        {
+            match key {
+                Key::Up => self.rail = Some(focus.saturating_sub(1)),
+                Key::Down => self.rail = Some((focus + 1).min(Section::ALL.len() - 1)),
+                Key::Ok | Key::Right => {
+                    self.section = Section::ALL[focus];
+                    self.rail = None;
+                }
+                Key::Back => {
+                    if self.section != Section::Dashboard {
+                        self.section = Section::Dashboard;
+                        self.rail = Some(0);
+                    } else if self.time - self.exit_armed < 2.5 {
+                        self.quit = true;
+                    } else {
+                        self.exit_armed = self.time;
+                        self.toast("Press Back again to exit");
+                    }
+                }
+                _ => {}
+            }
+            return;
+        }
+        let action = self.with_top(|screen, ctx| screen.key(key, ctx));
+        self.apply(action);
+    }
+
+    /// Per-frame work before drawing. `dt` is seconds since the last frame.
+    pub fn update(&mut self, dt: f64) {
+        self.time += dt;
+        self.jobs.poll();
+        for message in std::mem::take(&mut self.jobs.toasts) {
+            self.toast(message);
+        }
+        for kind in ServiceKind::ALL {
+            let i = kind.index();
+            if let Some(ticket) = &self.tests[i]
+                && let Some(state) = self.jobs.take(ticket)
+            {
+                self.tests[i] = None;
+                if let Some(companion) = &self.companion {
+                    companion.set_result(
+                        kind,
+                        &state.label(),
+                        matches!(state, ConnState::Connected { .. }),
+                    );
+                }
+                self.conn[i] = state;
+            }
+        }
+        if let Some(companion) = &self.companion {
+            let events = companion.events();
+            let mut settings = self.settings.clone();
+            let mut saved = false;
+            let mut typed = Vec::new();
+            let mut refused: Vec<(ServiceKind, String)> = Vec::new();
+            for event in events {
+                match event {
+                    Event::Patch(kind, mut patch) => {
+                        if let Some(owner) = patch
+                            .api_key
+                            .as_deref()
+                            .and_then(|key| settings.key_owner(kind, key))
+                        {
+                            patch.api_key = None;
+                            let message = format!(
+                                "That is the {} API key, not the {} one. Copy the key from {}.",
+                                owner.name(),
+                                kind.name(),
+                                kind.name()
+                            );
+                            companion.set_result(kind, &message, false);
+                            refused.push((kind, message));
+                        }
+                        patch.apply(settings.get_mut(kind));
+                        saved = true;
+                    }
+                    // A refused key is not tested: the phone keeps showing why it was refused.
+                    Event::Test(kind) if refused.iter().any(|(k, _)| *k == kind) => {}
+                    Event::Test(kind) => {
+                        // Applied after the save below, so the test uses the new values.
+                        typed.push(Err(kind));
+                    }
+                    Event::Typed(text) => typed.push(Ok(text)),
+                    Event::AddSite(site) => {
+                        if settings.sites.len() < crate::core::config::MAX_SITES {
+                            settings.sites.push(site);
+                            saved = true;
+                        }
+                    }
+                    Event::Accounts(tmdb, trakt) => {
+                        if let Some(key) = tmdb {
+                            settings.tmdb_key = key;
+                        }
+                        if let Some(id) = trakt {
+                            settings.trakt_client_id = id;
+                        }
+                        saved = true;
+                    }
+                    Event::RemoveSite(index) => {
+                        if index < settings.sites.len() {
+                            settings.sites.remove(index);
+                            saved = true;
+                        }
+                    }
+                }
+            }
+            for (_, message) in refused {
+                self.toast(message);
+            }
+            if saved {
+                self.save(settings);
+                self.toast("Settings updated from your phone");
+            }
+            for item in typed {
+                match item {
+                    Err(kind) => self.test(kind),
+                    Ok(text) => {
+                        let action = self.with_top(|screen, ctx| screen.typed(&text, ctx));
+                        self.apply(action);
+                    }
+                }
+            }
+        }
+        // Keep the visible section fresh even under an overlay, plus the top screen.
+        let section = self.section;
+        self.section_screen();
+        {
+            let phone = self.phone_url().map(str::to_owned);
+            let Self {
+                settings,
+                jobs,
+                images,
+                icons,
+                conn,
+                sections,
+                time,
+                stack,
+                ..
+            } = self;
+            let mut ctx = Ctx {
+                settings,
+                jobs,
+                images,
+                icons,
+                time: *time,
+                phone: phone.as_deref(),
+                conn,
+            };
+            if let Some(screen) = sections[section.index()].as_mut() {
+                screen.update(&mut ctx);
+            }
+            if let Some(top) = stack.last_mut() {
+                top.update(&mut ctx);
+            }
+        }
+        self.toasts.retain(|(_, at)| self.time - at < 4.);
+    }
+
+    pub fn draw(&mut self, r: &mut Renderer) {
+        self.images.frame(&mut self.jobs, r);
+        self.section_screen();
+        let phone = self.phone_url().map(str::to_owned);
+        let section = self.section;
+        let rail = self.rail;
+        let Self {
+            settings,
+            jobs,
+            images,
+            icons,
+            conn,
+            sections,
+            time,
+            stack,
+            toasts,
+            ..
+        } = self;
+        let mut ctx = Ctx {
+            settings,
+            jobs,
+            images,
+            icons,
+            time: *time,
+            phone: phone.as_deref(),
+            conn,
+        };
+        let first = stack.iter().rposition(|s| !s.overlay());
+        draw_rail(r, &ctx, section, rail, stack.is_empty());
+        // Only the top screen keeps pointer targets, so each draw starts a fresh list.
+        if first.is_none()
+            && let Some(screen) = sections[section.index()].as_mut()
+        {
+            super::clear_hits();
+            screen.draw(r, &mut ctx);
+        }
+        for screen in &mut stack[first.unwrap_or(0)..] {
+            super::clear_hits();
+            screen.draw(r, &mut ctx);
+        }
+        if rail.is_some() && stack.is_empty() {
+            draw_rail_open(r, &ctx, section, rail.unwrap_or(0));
+        }
+        if stack.is_empty() {
+            let width = if rail.is_some() { RAIL_OPEN_W } else { RAIL_W };
+            for i in 0..Section::ALL.len() {
+                super::hit(
+                    Rect::new(0., RAIL_START - 8. + i as f32 * RAIL_STEP, width, RAIL_STEP),
+                    super::zone::RAIL,
+                    i,
+                );
+            }
+        }
+        if let Some((message, at)) = toasts.last() {
+            let fade = ((4. - (*time - at)) as f32).clamp(0., 0.4) / 0.4;
+            let w = r.measure(message, BODY, Weight::Semibold) + 64.;
+            let rect = Rect::new((1920. - w) / 2., 960., w, 64.);
+            r.rounded(rect, 32., PANEL_HI.alpha(fade));
+            widgets::text(
+                r,
+                rect.x + 32.,
+                rect.y + 17.,
+                message,
+                BODY,
+                Weight::Semibold,
+                TEXT.alpha(fade),
+            );
+        }
+    }
+
+    #[cfg(test)]
+    pub fn top_is_overlay(&self) -> bool {
+        self.stack.last().is_some_and(|s| s.overlay())
+    }
+
+    #[cfg(test)]
+    pub fn depth(&self) -> usize {
+        self.stack.len()
+    }
+
+    #[cfg(test)]
+    pub fn current(&self) -> (Section, Option<usize>) {
+        (self.section, self.rail)
+    }
+}
+
+const RAIL_START: f32 = 136.;
+const RAIL_STEP: f32 = 93.;
+
+fn draw_rail(r: &mut Renderer, ctx: &Ctx, section: Section, rail: Option<usize>, active: bool) {
+    r.fill(Rect::new(0., 0., RAIL_W, 1080.), RAIL);
+    ctx.icons
+        .draw(r, "app", Rect::new(30., 44., 60., 60.), TEXT);
+    let start = RAIL_START;
+    for (i, s) in Section::ALL.iter().enumerate() {
+        let y = start + i as f32 * RAIL_STEP;
+        let selected = *s == section;
+        let focused = active && rail == Some(i);
+        let tile = Rect::new(24., y, 72., 72.);
+        if selected {
+            r.rounded(tile, 20., PANEL_HI);
+        }
+        if focused {
+            widgets::focus_ring(r, tile, 20.);
+        }
+        let color = if selected || focused { TEXT } else { MUTED };
+        ctx.icons.draw(r, s.icon(), tile.inset(18.), color);
+        if selected {
+            r.rounded(Rect::new(0., y + 16., 5., 40.), 2.5, ACCENT);
+        }
+    }
+}
+
+/// The expanded rail with labels, shown while it has focus.
+fn draw_rail_open(r: &mut Renderer, ctx: &Ctx, section: Section, focus: usize) {
+    r.gradient(
+        Rect::new(0., 0., RAIL_OPEN_W + 200., 1080.),
+        0.,
+        BG.alpha(0.96),
+        BG.alpha(0.96),
+    );
+    r.fill(Rect::new(0., 0., RAIL_OPEN_W, 1080.), RAIL);
+    widgets::text(r, 40., 56., "BrewDash", H2, Weight::Semibold, TEXT);
+    let start = RAIL_START;
+    for (i, s) in Section::ALL.iter().enumerate() {
+        let y = start + i as f32 * RAIL_STEP;
+        let row = Rect::new(20., y, RAIL_OPEN_W - 40., 72.);
+        let focused = i == focus;
+        if focused {
+            r.rounded(row, 20., TEXT);
+        } else if *s == section {
+            r.rounded(row, 20., PANEL_HI);
+        }
+        let color = if focused { BG } else { TEXT };
+        ctx.icons.draw(
+            r,
+            s.icon(),
+            Rect::new(row.x + 20., row.y + 16., 40., 40.),
+            color,
+        );
+        widgets::text(
+            r,
+            row.x + 80.,
+            row.y + 20.,
+            s.label(),
+            BODY,
+            Weight::Semibold,
+            color,
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::api::fake::Fake;
+
+    fn app() -> App {
+        App::new(
+            Settings::default(),
+            None,
+            Arc::new(Fake::new()),
+            Icons::empty(),
+        )
+    }
+
+    #[test]
+    fn opens_on_the_dashboard_and_navigates_the_rail() {
+        let mut app = app();
+        assert_eq!(app.current(), (Section::Dashboard, None));
+        app.apply(Action::Go(Section::Settings));
+        app.key(Key::Back);
+        assert_eq!(
+            app.current().1,
+            Some(8),
+            "Back from a section focuses the rail"
+        );
+        app.key(Key::Up);
+        app.key(Key::Up);
+        app.key(Key::Up);
+        app.key(Key::Ok);
+        assert_eq!(app.current(), (Section::Seerr, None));
+        app.key(Key::Back);
+        app.key(Key::Back);
+        assert_eq!(app.current(), (Section::Dashboard, Some(0)));
+        app.key(Key::Back);
+        assert!(!app.quit, "first Back at the root only warns");
+        app.key(Key::Back);
+        assert!(app.quit);
+    }
+
+    #[test]
+    fn settings_opens_the_about_page_beside_phone_setup() {
+        let mut app = app();
+        app.apply(Action::Go(Section::Settings));
+        for _ in 0..6 {
+            app.key(Key::Down);
+        }
+        app.key(Key::Right);
+        app.key(Key::Ok);
+        assert_eq!(app.depth(), 1, "About opens over Settings");
+        app.key(Key::Back);
+        assert_eq!(app.depth(), 0);
+        assert_eq!(app.current(), (Section::Settings, None));
+    }
+
+    #[test]
+    fn the_pointer_focuses_and_clicks_rail_items() {
+        let mut app = app();
+        crate::ui::clear_hits();
+        crate::ui::hit(Rect::new(0., 300., 120., 110.), crate::ui::zone::RAIL, 3);
+        assert!(app.pointer(50., 350.));
+        assert_eq!(app.current().1, Some(3));
+        app.click(50., 350.);
+        assert_eq!(app.current(), (Section::Radarr, None));
+        assert!(!app.pointer(1000., 10.), "nothing under the pointer");
+    }
+
+    #[test]
+    fn every_section_handles_keys_without_services() {
+        let mut app = app();
+        for section in Section::ALL {
+            app.apply(Action::Go(section));
+            for key in [
+                Key::Down,
+                Key::Right,
+                Key::Ok,
+                Key::Menu,
+                Key::Up,
+                Key::Left,
+                Key::Back,
+            ] {
+                app.key(key);
+                app.update(0.016);
+                while app.depth() > 0 {
+                    app.key(Key::Back);
+                }
+                app.apply(Action::Go(section));
+            }
+        }
+    }
+}

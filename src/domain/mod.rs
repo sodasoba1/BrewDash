@@ -1,0 +1,9 @@
+pub mod api;
+pub mod arr;
+pub mod connection;
+pub mod discover;
+pub mod pihole;
+pub mod radarr;
+pub mod sabnzbd;
+pub mod seerr;
+pub mod sonarr;

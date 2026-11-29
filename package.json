@@ -1,0 +1,22 @@
+{
+  "name": "brewdash",
+  "version": "0.1.2",
+  "private": true,
+  "description": "Native webOS dashboard and remote for SABnzbd, Radarr, Sonarr and Seerr",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "sdk": "node tools/setup-webos-sdk.mjs",
+    "runtime": "node tools/webos-runtime.mjs",
+    "build": "sh tools/build-webos.sh",
+    "package": "sh tools/build-webos.sh && node tools/package.mjs",
+    "install-tv": "sh tools/install-tv.sh",
+    "mock": "node tools/mock-server.mjs"
+  },
+  "devDependencies": {
+    "@webos-tools/cli": "3.2.6"
+  }
+}

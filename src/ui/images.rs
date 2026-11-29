@@ -1,0 +1,235 @@
+//! Poster cache: downloads and decodes on the image pool, uploads a few per frame, and
+//! forgets the least recently drawn when it grows.
+use super::jobs::{Jobs, Ticket};
+use crate::core::{config::ServiceConfig, http::KeyAuth};
+use crate::domain::api::get_bytes;
+use crate::graphics::renderer::{Renderer, Texture};
+use std::collections::HashMap;
+
+pub enum Source {
+    /// A path on a configured service (sent with its API key).
+    Service(ServiceConfig, String),
+    /// A TMDB image URL, fetched through Seerr's image proxy when Seerr offers one, else
+    /// from TMDB directly. Either way it is only kept in memory.
+    Tmdb(String, Option<ServiceConfig>),
+    /// Artwork from TVmaze or AniList (the transport only allows those hosts).
+    Public(String),
+}
+
+struct Decoded {
+    width: u32,
+    height: u32,
+    rgba: Vec<u8>,
+}
+
+enum Slot {
+    Loading(Ticket<Result<Decoded, String>>),
+    Decoded(Decoded),
+    Ready(Texture),
+    Failed,
+}
+
+pub struct Images {
+    slots: HashMap<String, (Slot, u64)>,
+    frame: u64,
+    max_width: u32,
+}
+
+const LIMIT: usize = 240;
+
+impl Default for Images {
+    fn default() -> Self {
+        Self {
+            slots: HashMap::new(),
+            frame: 0,
+            max_width: 300,
+        }
+    }
+}
+
+fn decode(bytes: &[u8], max_width: u32) -> Result<Decoded, String> {
+    let image = match decode_jpeg(bytes) {
+        Some(image) => image,
+        None => image::load_from_memory(bytes).map_err(|e| e.to_string())?,
+    };
+    let image = if image.width() > max_width {
+        let height = (image.height() as f32 * max_width as f32 / image.width() as f32) as u32;
+        image.resize_exact(
+            max_width,
+            height.max(1),
+            image::imageops::FilterType::Triangle,
+        )
+    } else {
+        image
+    };
+    let rgba = image.to_rgba8();
+    Ok(Decoded {
+        width: rgba.width(),
+        height: rgba.height(),
+        rgba: rgba.into_raw(),
+    })
+}
+
+/// JPEGs go through jpeg-decoder: zune-jpeg (inside `image`) drops the colour of baseline
+/// JPEGs whose components are stored in separate scans, which Radarr's resized posters
+/// sometimes are, and draws them green. Returns `None` to fall back to `image`.
+fn decode_jpeg(bytes: &[u8]) -> Option<image::DynamicImage> {
+    use image::{DynamicImage, ImageBuffer};
+    use jpeg_decoder::PixelFormat;
+    if !bytes.starts_with(&[0xFF, 0xD8]) {
+        return None;
+    }
+    let mut decoder = jpeg_decoder::Decoder::new(bytes);
+    let pixels = decoder.decode().ok()?;
+    let info = decoder.info()?;
+    let (w, h) = (u32::from(info.width), u32::from(info.height));
+    Some(match info.pixel_format {
+        PixelFormat::RGB24 => DynamicImage::ImageRgb8(ImageBuffer::from_raw(w, h, pixels)?),
+        PixelFormat::L8 => DynamicImage::ImageLuma8(ImageBuffer::from_raw(w, h, pixels)?),
+        PixelFormat::L16 => {
+            let gray = pixels.chunks_exact(2).map(|c| c[0]).collect();
+            DynamicImage::ImageLuma8(ImageBuffer::from_raw(w, h, gray)?)
+        }
+        PixelFormat::CMYK32 => {
+            let rgb = pixels
+                .chunks_exact(4)
+                .flat_map(|c| {
+                    let k = u16::from(c[3]);
+                    [0, 1, 2].map(|i| (u16::from(c[i]) * k / 255) as u8)
+                })
+                .collect();
+            DynamicImage::ImageRgb8(ImageBuffer::from_raw(w, h, rgb)?)
+        }
+    })
+}
+
+impl Images {
+    /// The texture for `key`, starting a download the first time it is asked for.
+    pub fn get(
+        &mut self,
+        jobs: &mut Jobs,
+        key: &str,
+        source: impl FnOnce() -> Option<Source>,
+    ) -> Option<Texture> {
+        if let Some((slot, used)) = self.slots.get_mut(key) {
+            *used = self.frame;
+            return match slot {
+                Slot::Ready(texture) => Some(*texture),
+                _ => None,
+            };
+        }
+        let source = source()?;
+        let width = self.max_width;
+        let ticket = jobs.spawn_image(move |t| {
+            let bytes = match source {
+                Source::Service(config, path) => get_bytes(t, &config, &path, KeyAuth::Header)?,
+                Source::Tmdb(url, proxy) => tmdb(t, &url, proxy.as_ref())?,
+                Source::Public(url) => t.fetch_public(&url).map_err(|e| e.to_string())?,
+            };
+            decode(&bytes, width)
+        });
+        self.slots
+            .insert(key.to_owned(), (Slot::Loading(ticket), self.frame));
+        None
+    }
+
+    /// Collects finished downloads and uploads a few textures (uploads are not free on a TV).
+    pub fn frame(&mut self, jobs: &mut Jobs, renderer: &mut Renderer) {
+        self.frame += 1;
+        let mut uploads = 0;
+        for (slot, _) in self.slots.values_mut() {
+            if let Slot::Loading(ticket) = slot
+                && let Some(result) = jobs.take(ticket)
+            {
+                *slot = match result {
+                    Ok(decoded) => Slot::Decoded(decoded),
+                    Err(_) => Slot::Failed,
+                };
+            }
+            if uploads < 4
+                && let Slot::Decoded(d) = slot
+            {
+                let texture = renderer.upload(d.width, d.height, &d.rgba);
+                *slot = Slot::Ready(texture);
+                uploads += 1;
+            }
+        }
+        if self.slots.len() > LIMIT {
+            let mut ready: Vec<(String, u64)> = self
+                .slots
+                .iter()
+                .filter(|(_, (slot, used))| {
+                    !matches!(slot, Slot::Loading(_)) && *used + 2 < self.frame
+                })
+                .map(|(k, (_, used))| (k.clone(), *used))
+                .collect();
+            ready.sort_by_key(|(_, used)| *used);
+            for (key, _) in ready.into_iter().take(self.slots.len() - LIMIT) {
+                if let Some((Slot::Ready(texture), _)) = self.slots.remove(&key) {
+                    renderer.delete(texture);
+                }
+            }
+        }
+    }
+
+    /// Forgets failed downloads so they are tried again (after settings change).
+    pub fn retry_failed(&mut self) {
+        self.slots
+            .retain(|_, (slot, _)| !matches!(slot, Slot::Failed));
+    }
+}
+
+/// Whether Seerr's `/imageproxy` answered before: 0 unknown, 1 yes, 2 no.
+static PROXY: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// `https://image.tmdb.org/t/p/original/x.jpg` → `/t/p/w300/x.jpg` (posters never need more).
+pub fn tmdb_path(url: &str) -> Option<String> {
+    let path = url.strip_prefix("https://image.tmdb.org")?;
+    let file = path.rsplit('/').next()?;
+    (!file.is_empty() && !path.contains("..")).then(|| format!("/t/p/w300/{file}"))
+}
+
+fn tmdb(
+    t: &dyn crate::core::http::Transport,
+    url: &str,
+    proxy: Option<&ServiceConfig>,
+) -> Result<Vec<u8>, String> {
+    use std::sync::atomic::Ordering;
+    let path = tmdb_path(url).ok_or("Not a TMDB image")?;
+    if let Some(config) = proxy
+        && PROXY.load(Ordering::Relaxed) != 2
+    {
+        match get_bytes(
+            t,
+            config,
+            &format!("/imageproxy/tmdb{path}"),
+            KeyAuth::Header,
+        ) {
+            Ok(bytes) if image::guess_format(&bytes).is_ok() => {
+                PROXY.store(1, Ordering::Relaxed);
+                return Ok(bytes);
+            }
+            // Only give up on the proxy if it never worked (a single missing image is not a
+            // reason to stop using it).
+            _ if PROXY.load(Ordering::Relaxed) == 0 => PROXY.store(2, Ordering::Relaxed),
+            _ => {}
+        }
+    }
+    t.fetch_public(&format!("https://image.tmdb.org{path}"))
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tmdb_urls_shrink_to_poster_size() {
+        assert_eq!(
+            tmdb_path("https://image.tmdb.org/t/p/original/abc.jpg").as_deref(),
+            Some("/t/p/w300/abc.jpg")
+        );
+        assert_eq!(tmdb_path("https://example.com/a.jpg"), None);
+        assert_eq!(tmdb_path("https://image.tmdb.org/t/p/w300/../x"), None);
+    }
+}

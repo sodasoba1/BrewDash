@@ -1,0 +1,35 @@
+[package]
+name = "brewdash"
+version = "0.1.2"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+license = "Apache-2.0"
+description = "Native webOS dashboard and remote for SABnzbd, Radarr, Sonarr and Seerr"
+default-run = "brewdash"
+
+[features]
+default = []
+# TV build: SDL-webOS surface, hints and storage paths.
+webos = ["dep:libc"]
+
+[dependencies]
+base64 = "0.22"
+fontdue = "0.9"
+getrandom = "0.2"
+gl = "0.14"
+if-addrs = "0.14"
+jpeg-decoder = { version = "0.3", default-features = false }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+qrcodegen = "1.8"
+sdl2 = { version = "0.38", features = ["use-pkgconfig"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+time = { version = "0.3", features = ["local-offset", "formatting", "parsing", "macros"] }
+libc = { version = "0.2", optional = true }
+ureq = { version = "3.4", default-features = false, features = ["rustls"] }
+
+[profile.release]
+lto = "fat"
+strip = true
+codegen-units = 1
