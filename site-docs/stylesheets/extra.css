@@ -1,0 +1,7 @@
+:root { --md-text-font: "Inter", sans-serif; }
+.md-header { backdrop-filter: blur(12px); }
+.md-typeset h1 { font-weight: 700; letter-spacing: -0.035em; }
+.md-typeset h2 { margin-top: 2em; }
+.md-typeset img { border-radius: 12px; border: 1px solid var(--md-default-fg-color--lightest); }
+.md-typeset .grid.cards > ul > li { border-radius: 12px; }
+.md-typeset table:not([class]) { display: table; width: 100%; }
