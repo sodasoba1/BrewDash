@@ -51,6 +51,8 @@ markdown_extensions:
   - pymdownx.details
   - pymdownx.highlight:
       anchor_linenums: true
+      pygments_style: dracula
+      noclasses: false
       line_spans: __span
       pygments_lang_class: true
       use_pygments: true
