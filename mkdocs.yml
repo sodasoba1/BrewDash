@@ -12,7 +12,7 @@ theme:
   logo: https://raw.githubusercontent.com/sodasoba1/BrewDash/main/assets/icons/app-mark.png
   favicon: https://raw.githubusercontent.com/sodasoba1/BrewDash/main/assets/icons/icon.png
   palette:
-    - scheme: dracula
+    - scheme: slate
       primary: custom
       accent: custom
   features:
