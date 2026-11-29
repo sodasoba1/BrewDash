@@ -24,7 +24,7 @@ Download the IPK to your computer. Do not extract it.
 
 [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop) is a community desktop application for managing rooted or Developer Mode webOS TVs. It can connect to a rooted TV and install a local IPK without requiring you to run the install commands manually. It is available for Windows, macOS and Linux; download the installer for your operating system from the [latest releases](https://github.com/webosbrew/dev-manager-desktop/releases/latest).
 
-![webOS Dev Manager installed apps view](https://raw.githubusercontent.com/webosbrew/dev-manager-desktop/main/README.md)
+![webOS Dev Manager installed apps view](https://user-images.githubusercontent.com/830358/215522298-eadebc84-661b-40ad-b6a9-9379710f88dc.png)
 
 1. Install and open **webOS Dev Manager** on your computer.
 2. Add your TV as a device. For a rooted TV, choose the rooted/SSH connection option offered by your version of Dev Manager.
