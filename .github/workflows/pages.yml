@@ -1,8 +1,8 @@
 name: Build and deploy BrewDash documentation and browser demo
 
-# The site is the MkDocs documentation from this branch plus the browser demo at /demo/.
-# The demo is the app itself compiled to WebAssembly, built from the newest release tag
-# (or the ref given when run by hand) and running on invented data only.
+# The site is the MkDocs documentation from this branch plus the browser demo at /demo/,
+# copied from the `demo` branch (generated files: the app compiled to WebAssembly, running on
+# invented data only). A push to `demo` starts this workflow.
 on:
   push:
     branches: [gh-pages]
@@ -11,11 +11,6 @@ on:
       - 'site-docs/**'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
-    inputs:
-      app_ref:
-        description: Tag or branch to build the demo from (empty = newest BrewDash-v* tag)
-        required: false
-        type: string
 
 permissions:
   contents: read
@@ -29,7 +24,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - name: Check out documentation source
         uses: actions/checkout@v4
@@ -43,47 +38,16 @@ jobs:
       - name: Build site
         run: mkdocs build --strict
 
-      - name: Pick the app version for the demo
-        id: app
-        env:
-          APP_REF: ${{ inputs.app_ref }}
+      - name: Add the browser demo from the demo branch
         run: |
-          ref="$APP_REF"
-          if [ -z "$ref" ]; then
-            ref=$(git ls-remote --tags --refs --sort=-v:refname origin 'BrewDash-v*' | head -n1 | sed 's#.*refs/tags/##')
+          if git ls-remote --exit-code --heads origin demo >/dev/null; then
+            git fetch --depth 1 origin demo
+            mkdir -p site/demo
+            git --work-tree=site/demo checkout FETCH_HEAD -- .
+            rm -rf site/demo/.github site/demo/README.md
+          else
+            echo "No demo branch: publishing the documentation only."
           fi
-          echo "ref=${ref:-main}" >> "$GITHUB_OUTPUT"
-          echo "Demo from: ${ref:-main}"
-      - name: Check out the app
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ steps.app.outputs.ref }}
-          path: app
-      - name: Does this version include the demo?
-        id: has_demo
-        run: |
-          if [ -f app/tools/build-demo.sh ]; then echo "yes=true" >> "$GITHUB_OUTPUT"; else echo "This version has no browser demo; publishing the documentation only."; fi
-
-      - name: Install Rust
-        if: steps.has_demo.outputs.yes
-        uses: actions-rust-lang/setup-rust-toolchain@v2
-        with:
-          toolchain: 1.93.0
-          target: wasm32-unknown-emscripten
-          cache-workspaces: app
-          rustflags: ''
-      - name: Install Emscripten
-        if: steps.has_demo.outputs.yes
-        uses: mymindstorm/setup-emsdk@v14
-        with:
-          version: 7.0.1
-      - name: Build the demo
-        if: steps.has_demo.outputs.yes
-        working-directory: app
-        run: |
-          rustup target add wasm32-unknown-emscripten
-          sh tools/build-demo.sh
-          cp -r dist/demo ../site/demo
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
