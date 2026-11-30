@@ -31,6 +31,7 @@ theme:
 
 nav:
   - Overview: index.md
+  - Try the demo: try-demo.md
   - Installation: getting-started.md
   - Services: services.md
   - Dashboard: dashboard.md

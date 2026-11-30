@@ -4,6 +4,8 @@
 
 BrewDash is a native, remote-controlled dashboard for rooted LG webOS TVs. It brings your media libraries, download queue, requests, release calendar and network monitoring together in one place.
 
+[Try it in your browser](try-demo.md): the real app on invented data, no TV needed.
+
 ![BrewDash dashboard](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/dashboard.png)
 
 ## What it does
