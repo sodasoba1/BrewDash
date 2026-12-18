@@ -41,6 +41,7 @@ nav:
   - Troubleshooting: troubleshooting.md
   - FAQ: faq.md
   - Privacy & security: privacy.md
+  - Building from source: building.md
 
 markdown_extensions:
   - admonition

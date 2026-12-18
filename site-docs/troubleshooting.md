@@ -9,6 +9,33 @@ Start by identifying where the failure occurs:
 
 Use the relevant section below rather than changing several settings at once.
 
+## Error messages
+
+| Message | What to check |
+| --- | --- |
+| **Could not connect** | The IP address and port. Is the service running? Is the TV on the same network? On Windows, allow the app through the firewall. |
+| **Host not found** | The hostname. Try the IP address instead. |
+| **API key rejected** | Copy the key again from the service's settings; it must match exactly. |
+| **The server redirects to HTTPS** | Turn on HTTPS. |
+| **Not found here: check the base URL** | The base URL. Behind a reverse proxy it must match the app's own URL Base setting. |
+| **Got a web page instead of the API** | Usually a wrong base URL, or a proxy login page. |
+| **The proxy wants a login** | Fill in the proxy username and password. |
+| **Login rejected** (NZBGet, qBittorrent, Transmission, Deluge) | The username or password. NZBGet: use the Control or Restricted login, not the Add one. qBittorrent: the Web UI login. Transmission: the login of its web interface. Deluge: the Web UI password only. |
+| **Not connected to a daemon** (Deluge) | Open Deluge's Web UI and pick a daemon in the Connection Manager. |
+| **API key rejected** (Uptime Kuma) | Create a key under Settings → API Keys in Uptime Kuma and paste it again. |
+| **"Username or password rejected"** (AdGuard Home) | Enter the account you sign in to AdGuard Home with. |
+| **"Password rejected"** (MySpeed) | Enter the password set in MySpeed, or clear the field if MySpeed has none. |
+| **"This address does not look like dashdot"** | Check the address, port and base URL: dashdot's own page, not another app, must answer on it. |
+| **Transmission refused this address** | Transmission's RPC whitelist or host whitelist does not include the TV. Add the TV's address in Transmission's remote-access settings. |
+| **Banned this address** (qBittorrent) | Too many failed logins. Wait, or clear the ban in qBittorrent, then try again. |
+| **This address is Radarr, not Sonarr** | The address points at the wrong app. |
+
+Other tips:
+
+- `localhost` and `127.0.0.1` never work from the TV. Use the server's local IP address.
+- If the phone page does not open, check that the phone is on the same network as the TV (not on mobile data or a guest network).
+- Interactive searches ask every indexer and can take a minute.
+
 ## Installation problems
 
 ### webOS Dev Manager cannot connect to the TV

@@ -1,29 +1,28 @@
 # Online lists
 
-Online lists add discovery and schedule rows to the dashboard. They are optional; local media integrations do not depend on them.
+Dashboard rows can show lists from the internet. When Seerr is set up, the trending, popular and upcoming rows come from Seerr instead, so no TMDB key is needed:
 
-| Provider | Credentials | Data |
-|---|---|---|
-| **TVmaze** | None | Tonight's TV schedule for the selected country |
-| **AniList** | None | Trending and current-season anime |
-| **TMDB** | API key or read access token, unless supplied by the release build | Trending, popular and upcoming movies and series |
-| **Trakt** | Client ID | Most anticipated movies and series |
+| Source | Needs | Shows |
+| --- | --- | --- |
+| TVmaze | nothing | Tonight's TV schedule for your country |
+| AniList | nothing | Trending and this season's anime |
+| TMDB | built in on release builds, or your own free API key or read access token | Trending, popular and upcoming movies and series |
+| Trakt | your own free client ID | The most anticipated movies and series |
 
-When Seerr is configured, its trending, popular and upcoming rows replace the corresponding TMDB rows.
+Add keys in **Settings** → **Online lists**, or on the phone page. The TV schedule country and the age-rating country (UK or US) are picked from lists there.
 
-## Configure
+- **TMDB:** release builds can include a built-in key (see Building). To use your own, create a free account at themoviedb.org, then open **Settings** → **API** and copy the API key or the read access token.
+- **Trakt:** create a free account at trakt.tv, open **Settings** → **Your API Apps** → **New Application**, and copy the **Client ID**. The redirect URI can be `urn:ietf:wg:oauth:2.0:oob`.
 
-Open **Settings → Online lists** on the TV or use the phone companion page.
+## Credits
 
-![Online lists settings](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/online-lists.png)
+<img src="https://raw.githubusercontent.com/sodasoba1/BrewDash/main/assets/tmdb-logo.svg" alt="TMDB" height="20">
 
-- **TMDB:** create an account at [themoviedb.org](https://www.themoviedb.org), open Settings → API and copy the API key or read access token.
-- **Trakt:** create an account at [trakt.tv](https://trakt.tv), open Settings → Your API Apps → New Application and copy the Client ID. The redirect URI can be <code>urn:ietf:wg:oauth:2.0:oob</code>.
-- **TV schedule country:** select the region for the TVmaze schedule.
-- **Age-rating country:** select UK or US.
+This product uses the TMDB API but is not endorsed or certified by TMDB. The TMDB logo is TMDB's official logo, used unchanged for this attribution.
 
-A built-in TMDB key may be present in release builds. A key entered in Settings takes priority.
+- [TMDB](https://www.themoviedb.org): trending, popular and upcoming rows and age ratings.
+- [TVmaze](https://www.tvmaze.com): tonight's TV schedule, licensed [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+- [AniList](https://anilist.co): trending and this season's anime.
+- [Trakt](https://trakt.tv): the most anticipated movies and series.
 
-## Dashboard behaviour
-
-Online rows omit titles already present in the local library. Selecting a title opens its detail page. Depending on configured services, the action is to open the library item, add it to Radarr/Sonarr or request it through Seerr.
+The app shows the same credits, with the TMDB logo, under **Settings** → **About BrewDash**.

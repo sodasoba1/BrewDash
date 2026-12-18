@@ -20,10 +20,10 @@ The page uses no-store caching and a no-referrer policy. Saved secrets are not s
 
 ## Online data sources
 
-Online lists send requests to the selected provider APIs. The project README describes these requests as using a generic app identifier rather than personal media-library details.
+Online lists send requests to the selected provider APIs. They send a generic app name, never anything about you or your media library.
 
 ## Reporting issues
 
 Use placeholder addresses and sample credentials. Never include API keys, passwords, private tokens, real public IP addresses or screenshots containing private server information.
 
-BrewDash is not affiliated with SABnzbd, Radarr, Sonarr, Seerr, Pi-hole, TMDB, Trakt, TVmaze, AniList or LG.
+BrewDash is not affiliated with SABnzbd, NZBGet, qBittorrent, Transmission, Deluge, Radarr, Sonarr, Prowlarr, Bazarr, Seerr, Tautulli, Uptime Kuma, dashdot, MySpeed, AdGuard Home, Pi-hole, TMDB, Trakt, TVmaze, AniList or LG. All names and trademarks belong to their owners and are used only to say which apps BrewDash connects to.

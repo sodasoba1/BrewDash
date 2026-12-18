@@ -1,59 +1,39 @@
-# Dashboard and layout
+# Dashboard
 
-The dashboard is a vertical set of cards. Available cards depend on which integrations are configured.
+![The dashboard](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/dashboard.png)
 
-![Dashboard overview](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/dashboard.png)
+BrewDash opens on the dashboard, a column of cards. A card is full width or half width: two half-width cards next to each other share a line, and a half-width card with no half-width neighbour stretches to the full width. **Up** and **Down** move between lines, **Left** and **Right** move inside a card and then to the card beside it, and **OK** opens what is focused. Cards for services you have not set up do not appear; instead a card at the bottom offers to set them up (**OK** goes to Settings).
 
-## Cards
+Each card's header is one line: where the data comes from, then what the card shows ("From Seerr • Trending movies this week"). Under each poster is the title (up to two lines) and the year with the age rating, for example "2024 · 12A".
 
-| Card | What it shows |
-|---|---|
-| **Search and shortcuts** | Search plus available shortcuts: pause/resume downloads, search missing movies or episodes, phone setup and My sites. |
-| **Downloads and Pi-hole** | SABnzbd's two-week download chart and Pi-hole statistics / 24-hour chart. Either service fills the card if the other is not configured. |
-| **Airing next** | Sonarr episodes airing in the next two weeks. |
-| **Recently downloaded** | Latest imports from Radarr and Sonarr. |
-| **Pending requests** | Seerr requests awaiting approval. |
-| **Coming soon** | Radarr movie releases over the next 90 days. |
-| **Online rows** | Trending, popular and upcoming titles, anticipated releases, tonight's TV and anime. |
-| **Missing movies** | Monitored Radarr movies without a file. |
+| Card | What it shows | OK |
+| --- | --- | --- |
+| **Search and shortcuts** | The search bar, then buttons: pause or resume downloads, search for missing movies, search for missing episodes, phone setup, My sites (while switched on). Buttons for services you have not set up are left out. **Down** moves from the search bar to the buttons. | The search bar opens the keyboard and then [Search](screens.md#search); a button does its job. |
+| **SABnzbd** | Downloads per day for the last two weeks. **Play/Pause** pauses or resumes SABnzbd. Half width by default. | Opens SABnzbd. |
+| **NZBGet** | Speed, what is left and the first downloads in the queue. Half width by default. | Opens NZBGet. |
+| **Pi-hole** | Today's queries, blocks and blocked share, and a 24-hour chart. Half width by default. | Opens Pi-hole. |
+| **Airing next** | Sonarr episodes airing in the next two weeks. | Opens the series. |
+| **Recently downloaded** | The latest imports from Radarr and Sonarr. | Opens the movie or series. |
+| **Pending requests** | Seerr requests waiting for approval. | Approve, decline or delete. |
+| **Coming soon** | Radarr movies with a cinema, digital or disc release in the next 90 days. | Opens the movie. |
+| **Online rows** | Trending, popular and upcoming movies and series, the most anticipated titles, tonight's TV and anime (see [Online lists](online-lists.md)). Titles you already have are left out. | Opens a detail page (below). |
+| **Missing movies** | Monitored Radarr movies without a file. | Opens the movie. |
 
-![Discovery rows](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/dashboard-rows.png)
+![Online rows on the dashboard](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/dashboard-rows.png)
 
-## Navigate
+**Adding from a row.** For a title you do not have, **OK** opens a detail page with the poster, year, age rating, runtime, genres and overview, and one button: **Add to Radarr…** or **Add to Sonarr…**, which asks for the quality profile and root folder. A title you already have shows **Open in library** instead. Without Radarr or Sonarr, the title opens in Seerr to request it.
 
-- **Up / Down:** move between cards.
-- **Left / Right:** move within a card.
-- **OK:** open the focused item.
-- **Hold OK:** open the card options menu.
-- **Back:** open the side menu.
+![Adding a movie from a dashboard row](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/dashboard-add-movie.png)
 
-Cards for services that are not configured are omitted; BrewDash may show a setup prompt instead.
+**Arranging the dashboard.** **Hold OK** on a card:
 
-## Reorder, hide and restore cards
+- **Move** picks the card up: it is outlined and a bar at the bottom says what to do. **Left** and **Right** move it one place, **Up** and **Down** a whole line, and the other cards (and half-width pairs) re-arrange around it as it goes. **OK** puts it down there; **Back** puts everything back as it was.
+- **Use the full width / Use half the width** sets the card's width. A half-width card shares its line with the half-width card next to it; when it has none (the next card is full width, or its partner is hidden) it stretches to the full width, and the menu title says "half width (full while alone)".
+- **Hide this card** removes it. **Show hidden cards** brings cards back.
+- **Reset the dashboard layout** returns to the original order and widths.
 
-There is no separate layout editor. Change the layout directly from a card:
+On the SABnzbd and Pi-hole cards the same menu also holds their options (pausing downloads or blocking). The search card is always full width.
 
-1. Focus the card you want to change.
-2. Hold **OK**.
-3. Choose **Move up** or **Move down** to change its position.
-4. Choose **Hide this card** to remove it from the visible dashboard.
-5. Choose **Show hidden cards** to restore hidden cards.
-6. Choose **Reset the dashboard layout** to restore the default order and clear hidden-card choices.
+![A dashboard card's options](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/dashboard-card-menu.png)
 
-The order and hidden-card list are saved in BrewDash settings and persist when the app is reopened.
-
-## Downloads and Pi-hole
-
-With both integrations configured, the card shows both panels side by side. With only one configured, that panel uses the available space. Play/Pause pauses or resumes all SABnzbd downloads. Hold OK for the service options.
-
-## Add a title from a discovery row
-
-Select a title to open its detail view. A title not already in the library can be added to Radarr or Sonarr, with a quality profile and root folder selection. If Seerr is configured, BrewDash can open the Seerr request flow instead.
-
-![Add movie from dashboard](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/dashboard-add-movie.png)
-
-Titles already in your library show **Open in library** instead of an add action.
-
-## Age ratings
-
-Online rows use TMDB ratings for the country selected in **Settings → Online lists → Age ratings** (UK or US). If unset, the schedule country is used. Radarr ratings follow Radarr's certification country setting. Sonarr metadata provides US TV ratings.
+**Age ratings.** Online rows take their rating from TMDB in the country chosen in **Settings** → **Online lists** → **Age ratings** (UK or US; unset follows the TV schedule country). Radarr's own cards show Radarr's rating, which follows Radarr's certification country setting; Sonarr's metadata only has US TV ratings.
