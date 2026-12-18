@@ -7,7 +7,7 @@ const canvas = document.getElementById('canvas');
 
 // Called synchronously from the app (web/brewdash-lib.js).
 globalThis.BrewDashMock = {
-  request({ method, url, headers = {} }) {
+  request({ method, url, headers = {}, body = null }) {
     if (method === 'PUBLIC') {
       const png = mockPoster(url);
       return png
@@ -15,7 +15,7 @@ globalThis.BrewDashMock = {
         : { status: 404, contentType: 'text/plain', body: new Uint8Array(0) };
     }
     const target = new URL(url);
-    return handle(method, target.pathname + target.search, headers);
+    return handle(method, target.pathname + target.search, headers, body);
   },
 };
 
