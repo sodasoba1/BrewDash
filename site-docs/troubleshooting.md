@@ -26,6 +26,10 @@ Use the relevant section below rather than changing several settings at once.
 | **"Username or password rejected"** (AdGuard Home) | Enter the account you sign in to AdGuard Home with. |
 | **"Password rejected"** (MySpeed) | Enter the password set in MySpeed, or clear the field if MySpeed has none. |
 | **"This address does not look like dashdot"** | Check the address, port and base URL: dashdot's own page, not another app, must answer on it. |
+| **Token rejected** (Technitium) | Create an API token under Administration → Sessions and enter it. Technitium 15 or later is needed. |
+| **API key rejected (create a service account token …)** (Grafana) | Create a service account token with the Viewer role. A normal password does not work. |
+| **Turn on torrent queueing in qBittorrent** | The queue order can only change while torrent queueing is on in qBittorrent's options. |
+| **This needs Pi-hole 6 or later** | Pi-hole v5 cannot update its lists or restart its DNS server from its API. |
 | **Transmission refused this address** | Transmission's RPC whitelist or host whitelist does not include the TV. Add the TV's address in Transmission's remote-access settings. |
 | **Banned this address** (qBittorrent) | Too many failed logins. Wait, or clear the ban in qBittorrent, then try again. |
 | **This address is Radarr, not Sonarr** | The address points at the wrong app. |
@@ -119,6 +123,16 @@ If the service runs on Windows, allow the relevant service or port through Windo
 - For v6, create an app password in **Settings → Web interface / API**.
 - For v5, use the API token from **Settings → API → Show API token**.
 - If statistics load but blocking controls fail, verify that the credential has the required permissions in Pi-hole.
+
+### Blocky, Prometheus and Numa
+
+- They have no login of their own. If one asks for a login, a reverse proxy in front of it does.
+- Blocky's numbers are empty while its statistics are switched off; the screen says so.
+- Reloading Prometheus' configuration needs `--web.enable-lifecycle`.
+
+### A button did nothing
+
+BrewDash shows a message at the bottom of the screen after every action, with the app's own reason if it refused. Actions that take long on the server (updating block lists, searching subtitles) say they have started; check the result in the app itself.
 
 ## Data or navigation problems
 

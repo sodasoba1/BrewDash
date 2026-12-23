@@ -84,7 +84,7 @@ You can configure settings with the TV remote, or use **Set up with your phone**
 |---|---|
 | Up / Down / Left / Right | Move focus through menus, cards and lists. |
 | OK | Open or select the focused item. |
-| Hold OK (about half a second) | Open the focused item's options menu where supported. |
+| Hold OK (about half a second) | Open the options: of the screen, of a dashboard card, or of an entry in the side menu. |
 | Back | Go back; from a section, open the side navigation. |
 | Play/Pause | Pause or resume SABnzbd downloads on supported screens. |
 | Colour keys | Open options on supported remotes. |
@@ -97,6 +97,8 @@ You can configure settings with the TV remote, or use **Set up with your phone**
 1. Download the newer ARM IPK from [Releases](https://github.com/sodasoba1/BrewDash/releases).
 2. Install it over the existing BrewDash installation using the same method.
 3. Launch BrewDash and check the version under **Settings → About BrewDash**.
+
+Your settings stay when you install over the old version. The TV can keep showing the old launcher icon for a while after an update; if it does not change, uninstall BrewDash and install it again (this removes its settings).
 
 An update is not the same as a clean reinstall. If you are moving to another TV or resetting app data, keep a record of your service addresses and credentials first.
 

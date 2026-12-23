@@ -46,6 +46,20 @@ The page also includes **Online lists** (TMDB and Trakt keys), **My sites** (add
 
 ![Online list settings](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/online-lists.png)
 
+## One app at a time
+
+While you fill in an app's settings on the TV, choose **Phone** on the on-screen keyboard. The QR code there opens a page with the settings of that app only:
+
+1. What you already entered on the TV is filled in.
+2. The page says where to find the key, or which login the app wants.
+3. **Save and test** saves to the TV, closes the keyboard and shows the result on the phone. The page stays open, so you can correct something and try again.
+
+It has its own address and token, cannot see or change any other app, and closes when you leave that app's settings on the TV.
+
+## Typing a search or a single field
+
+**Phone** on the keyboard in a search box opens a page with one text box instead. What you send is typed in on the TV and submitted.
+
 ## How credentials are handled
 
 The phone page receives a settings snapshot, but not the full saved API keys or passwords.

@@ -2,7 +2,7 @@
 
 ## What is BrewDash?
 
-BrewDash is a native webOS dashboard for rooted LG TVs. It provides a remote-friendly interface for SABnzbd, Radarr, Sonarr, Seerr (including Overseerr and Jellyseerr), Pi-hole and optional online media discovery sources.
+BrewDash is a native webOS dashboard for rooted LG TVs. It provides a remote-friendly interface for more than twenty self-hosted apps, among them SABnzbd, Radarr, Sonarr, Seerr (including Overseerr and Jellyseerr), torrent clients, ad blockers and monitoring tools, plus optional online media discovery sources. The [overview](index.md#what-it-works-with) lists them all.
 
 ## Does BrewDash work on an unrooted LG TV?
 
@@ -39,12 +39,25 @@ Typical defaults are:
 | Sonarr | 8989 |
 | Seerr / Overseerr / Jellyseerr | 5055 |
 | Pi-hole web interface | 80 |
+| NZBGet | 6789 |
+| qBittorrent | 8080 |
+| Transmission | 9091 |
+| Deluge Web UI | 8112 |
+| Prowlarr | 9696 |
+| Tautulli | 8181 |
+| Bazarr | 6767 |
+| Uptime Kuma, dashdot | 3001 |
+| MySpeed | 5216 |
+| AdGuard Home, Grafana | 3000 |
+| Technitium DNS Server, Numa | 5380 |
+| Blocky | 4000 |
+| Prometheus | 9090 |
 
 If you use a reverse proxy, configure the correct port and Base URL for that route. Your own service configuration may use different ports.
 
 ## Do I need API keys for every service?
 
-No. SABnzbd, Radarr, Sonarr, Seerr and Pi-hole use the relevant API credential for their API connection. TVmaze and AniList do not require a user key. TMDB and Trakt credentials are optional and depend on which online lists you want to use. A release build may include a built-in TMDB key.
+No. SABnzbd, Radarr, Sonarr, Seerr and Pi-hole use the relevant API credential for their API connection. Some of the extra apps use a username and password instead, and some have no login at all; [Connecting services](services.md) says which. TVmaze and AniList do not require a user key. TMDB and Trakt credentials are optional and depend on which online lists you want to use. A release build may include a built-in TMDB key.
 
 ## Does BrewDash support Pi-hole v5 and v6?
 
@@ -64,7 +77,7 @@ When Seerr is configured, its discovery rows replace corresponding TMDB rows. Th
 
 ## Can I rearrange the dashboard?
 
-Yes. Focus a card and hold **OK** to open its options. Move it up or down, hide it, restore hidden cards, or reset the layout. The layout is saved in BrewDash settings. See [Dashboard and layout](dashboard.md).
+Yes. Focus a card and hold **OK** to open its options. Move it, make it full or half width, hide it, restore hidden cards, or reset the layout. The layout is saved in BrewDash settings. See [Dashboard and layout](dashboard.md).
 
 ## Can BrewDash add movies and series?
 
@@ -72,7 +85,15 @@ From supported discovery and search results, BrewDash can open the Radarr or Son
 
 ## Does BrewDash control my downloads?
 
-The SABnzbd screen and supported dashboard controls can pause and resume downloads, change queue priority and order, and manage queue entries. Deleting a queue item can also delete its files; read the confirmation prompt before proceeding.
+Yes. SABnzbd, NZBGet, qBittorrent, Transmission and Deluge can be paused, resumed, reordered and speed-limited from the TV, and single downloads removed. Deleting can also delete the files; it always asks first, so read the question.
+
+## Can I change how BrewDash looks?
+
+Yes. **Settings → Appearance** has themes, accent colours, text size, animations and a screen dimmer. See [Appearance](screens.md#appearance).
+
+## BrewDash feels slow on my TV. What can I do?
+
+Under **Settings → Appearance**, turn **Animations** off and set **Refresh rate** to relaxed. Hiding dashboard cards you don't use also helps.
 
 ## Is the phone QR page encrypted?
 
@@ -92,4 +113,4 @@ Open a [GitHub issue](https://github.com/sodasoba1/BrewDash/issues). Include the
 
 ## Where can I find the API details and build instructions?
 
-The repository contains the [service API map](https://github.com/sodasoba1/BrewDash/blob/main/docs/api-map.md), [build instructions](https://github.com/sodasoba1/BrewDash#building-from-source), source code and screenshot tooling. These are developer references; the pages in this documentation site are the user guide.
+The repository contains the [service API map](https://github.com/sodasoba1/BrewDash/blob/main/docs/api-map.md), [build instructions](building.md), source code and screenshot tooling. These are developer references; the pages in this documentation site are the user guide.

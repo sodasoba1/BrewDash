@@ -8,13 +8,16 @@ Every screenshot below is taken by the build against built-in mock servers, so t
 | --- | --- |
 | **Arrows** | Move between items |
 | **OK** | Open or choose |
-| **Hold OK** (half a second) | Options for the screen or item: filters, sorting, moving or hiding dashboard cards, pausing |
+| **Hold OK** (half a second) | Options for the whole screen: filters, sorting, pausing everything, speed limits, upkeep; on a dashboard card, moving or hiding it; in the side menu, that entry's options |
 | **Back** | Go back. From a section, Back opens the side menu; pressing Back twice on the Dashboard closes the app |
 | **Play/Pause** | Pause or resume SABnzbd (on the dashboard and the SABnzbd screen) |
 | **Colour keys** | Same as holding OK, on remotes that have them |
+| **Page up / down** | Jump further in long lists |
 | **Magic Remote** | Point to select, click to open, scroll with the wheel |
 
-The side menu holds Dashboard, Calendar, Settings and a screen for every app in use. A fresh install shows SABnzbd, Radarr, Sonarr, Seerr and Pi-hole. An app from **More services** (NZBGet, qBittorrent, Prowlarr, Tautulli, Bazarr, Transmission, Deluge, Uptime Kuma, dashdot, MySpeed, AdGuard Home) joins the menu once it is enabled, and a main app you switch off leaves it; so does one of the main five you never set up once you enable another app (someone who uses NZBGet instead of SABnzbd, for example). **My sites** appears once switched on.
+In a list, **OK** on a row opens what you can do with that row. A thin bar at the right edge shows that a list is longer than the screen.
+
+The side menu holds Dashboard, Calendar, Settings and a screen for every app in use. A fresh install shows SABnzbd, Radarr, Sonarr, Seerr and Pi-hole. An app from **More services** (NZBGet, qBittorrent, Prowlarr, Tautulli, Bazarr, Transmission, Deluge, Uptime Kuma, dashdot, MySpeed, AdGuard Home, Technitium DNS Server, Blocky, Prometheus, Grafana, Numa) joins the menu once it is enabled, and a main app you switch off leaves it; so does one of the main five you never set up once you enable another app (someone who uses NZBGet instead of SABnzbd, for example). **My sites** appears once switched on.
 
 SABnzbd, Radarr and Sonarr have a **Settings** tab as their last tab. It is a full window inside the app, with one row per action; **Hold OK** anywhere in the app jumps to it.
 
@@ -22,7 +25,11 @@ SABnzbd, Radarr and Sonarr have a **Settings** tab as their last tab. It is a fu
 
 ![The side menu](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/rail.png)
 
-Press **Back** or **Left** at the left edge of any section to open the side menu. **Up** and **Down** pick a section, **OK** or **Right** opens it. **Back** in the side menu returns to the Dashboard; on the Dashboard, pressing **Back** twice closes the app.
+Press **Back** or **Left** at the left edge of any section to open the side menu. **Up** and **Down** pick a section, **OK** or **Right** opens it. **Back** in the side menu returns to the Dashboard; on the Dashboard, pressing **Back** twice closes the app. With more apps than fit, the menu scrolls.
+
+**Hold OK** on an entry for its options: **Refresh now**, **Open web page** (the app's own web interface, in the TV's browser), **Test the connection** and **Settings**.
+
+![An entry's options](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/rail-menu.png)
 
 ## Dashboard
 
@@ -40,7 +47,7 @@ Choose the search bar on the dashboard and type with the on-screen keyboard (or 
 
 **Up** and **Down** move between rows, **Left** and **Right** along a row, **Back** returns to the dashboard.
 
-**The on-screen keyboard.** Arrows move over the letters, **OK** types one. The bottom row has **Space**, **Delete**, **Clear**, **Phone** and **Done**. **Play/Pause** also submits, **Back** cancels. **Phone** shows a QR code beside the keys for a page on your phone with one text box: what you send there is typed in and submitted, so a search runs straight away. That page has its own address and token, separate from the setup page, can only type, and closes with the keyboard.
+**The on-screen keyboard.** Arrows move over the letters, **OK** types one. The bottom row has **Space**, **Delete**, **Clear**, **Phone** and **Done**. **Play/Pause** also submits, **Back** cancels. **Phone** shows a QR code beside the keys for a page on your phone. In a search box (and other single fields) that page has one text box: what you send there is typed in and submitted, so a search runs straight away. It can only type, and closes with the keyboard. In an app's settings the page holds all the settings of that app instead. Either way it has its own address and token, separate from the setup page.
 
 ![The on-screen keyboard](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/keyboard.png)
 
@@ -59,10 +66,10 @@ Upcoming episodes (from Sonarr, the next month) and movie releases (from Radarr,
 
 The top row shows the speed, what is left, the time left and free space. The tabs are **Queue**, **History**, **Statistics** and **Settings**; **Up** from a list goes to the tabs, **Left** and **Right** switch tabs. **Play/Pause** pauses or resumes all downloads anywhere on this screen.
 
-- **Queue:** each download with its category, priority, size, progress and time left. **OK** offers **Pause** or **Resume**, **Move up**, **Move down**, **Move to top**, **Move to bottom**, **Priority** and **Delete** (removes the download with its files, after asking).
+- **Queue:** each download with its category, priority, size, progress and time left. **OK** offers **Pause** or **Resume**, **Move up**, **Move down**, **Move to top**, **Move to bottom**, **Priority**, **Category** and **Delete** (removes the download with its files, after asking).
 - **History:** finished and failed downloads. **OK** offers **Retry** (failed downloads only) and **Delete from history**.
 - **Statistics:** downloaded today, this week, this month and in total, a chart of the last two weeks, and your news servers. **OK** on a server turns it on or off.
-- **Settings** (or **hold OK** anywhere): pause or resume all downloads, pause for 30 minutes, 1 hour or 3 hours, limit the speed to 75 %, 50 % or 25 % (or no limit), and **Add NZB by URL**.
+- **Settings** (or **hold OK** anywhere): pause or resume all downloads, pause for 30 minutes, 1 hour or 3 hours, limit the speed to 75 %, 50 % or 25 % (or no limit), **Add NZB by URL**, **Retry everything that failed**, and clear the failed or completed downloads from the history (after asking; files stay).
 
 ![SABnzbd statistics and news servers](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/sabnzbd-stats.png)
 
@@ -80,7 +87,7 @@ The header shows how many movies you have, how many are downloaded and missing, 
 - **History:** recent grabs, imports and failures.
 - **Missing:** monitored movies without a file. **OK** opens the movie.
 - **System:** Radarr's version, branch, uptime, operating system, runtime and database, disk space, root folders and health checks.
-- **Settings** (or **hold OK** anywhere): **Add a movie**, **Filter** (all, downloaded, missing, monitored, unmonitored), **Sort** (title, recently added, year, size on disk, rating), **Update library** and **Search all missing movies**.
+- **Settings** (or **hold OK** anywhere): **Add a movie**, **Filter** (all, downloaded, missing, monitored, unmonitored), **Sort** (title, recently added, year, size on disk, rating), **Update library**, **Search all missing movies**, **Search for better quality** (movies below their profile's target) and **Check the indexers now**.
 
 ![Radarr settings](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/radarr-settings.png)
 
@@ -88,9 +95,11 @@ The header shows how many movies you have, how many are downloaded and missing, 
 
 ![The A–Z jump](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/radarr-jump.png)
 
-**Movie page.** Poster, year, age rating, runtime, rating, studio, quality, size, genres, overview and file name, with the buttons **Search** (automatic search), **Interactive search**, **Monitored**/**Not monitored** (OK toggles it), **History** and **Delete** (**Remove from Radarr, keep files** or **Remove and delete files**). **Left** and **Right** move between buttons, **Back** returns.
+**Movie page.** Poster, year, age rating, runtime, rating, studio, quality, size, genres, overview and file name, with the buttons **Search** (automatic search), **Interactive search**, **Monitored**/**Not monitored** (OK toggles it), **Quality** (changes the quality profile; the file you have stays), **History** and **Delete** (**Remove from Radarr, keep files** or **Remove and delete files**). **Left** and **Right** move between buttons, **Back** returns.
 
 ![A movie in Radarr](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/radarr-detail.png)
+
+![Choosing a quality profile](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/radarr-quality.png)
 
 **Interactive search** asks every indexer (this can take a minute) and lists the releases with quality, size, indexer and age; rejected releases say why. **OK** on a release offers **Download this release**.
 
@@ -104,9 +113,9 @@ The header shows how many movies you have, how many are downloaded and missing, 
 
 Sonarr works like Radarr, with the same tabs (Library, Queue, Calendar, History, Missing, System, Settings) and the same A–Z jump. The header shows series, episodes downloaded and the size on disk. Posters show how many episodes are missing. The calendar covers the next 30 days, and **Missing** lists missing episodes.
 
-**Settings** (or **hold OK**): **Add a series**, **Filter** (all series, missing episodes, continuing, ended), **Sort** (title, year, size on disk), **Update all series** and **Search all missing episodes**.
+**Settings** (or **hold OK**): **Add a series**, **Filter** (all series, missing episodes, continuing, ended), **Sort** (title, year, size on disk), **Update all series**, **Search all missing episodes**, **Search for better quality** and **Check the indexers now**.
 
-**Series page.** Poster, year, age rating, network, rating, status, episode count, size, genres and overview, the buttons **Search all**, **Monitored**, **History** and **Delete**, and below them one line per season with its progress and monitoring. **Down** moves from the buttons to the seasons. **OK** on a season offers **Show episodes**, **Search this season** and **Monitor season**/**Stop monitoring**.
+**Series page.** Poster, year, age rating, network, rating, status, episode count, size, genres and overview, the buttons **Search all**, **Monitored**, **Quality**, **History** and **Delete**, and below them one line per season with its progress and monitoring. **Down** moves from the buttons to the seasons. **OK** on a season offers **Show episodes**, **Search this season** and **Monitor season**/**Stop monitoring**.
 
 ![A series in Sonarr](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/sonarr-series.png)
 
@@ -121,9 +130,12 @@ Sonarr works like Radarr, with the same tabs (Library, Queue, Calendar, History,
 The tabs are **Discover**, **Requests**, **Issues** and **Search**.
 
 - **Discover:** rows of trending, popular and upcoming movies and series. Posters say **Available** or **Requested** when they are. **OK** opens the title's page: a movie asks to confirm the request, a series opens a season picker (**OK** ticks seasons, then **Request N season(s)**).
-- **Requests:** every request with who asked and its state. **Hold OK** switches between all requests and pending only. **OK** offers **Approve** and **Decline** (pending requests) and **Delete request**.
+  The page also shows the Rotten Tomatoes (critics and audience) and IMDb scores when Seerr has them.
+- **Requests:** every request with who asked and its state. **Hold OK** switches between all requests and pending only. **OK** offers **Approve** and **Decline** (pending requests), **Try again** (failed requests) and **Delete request**.
 - **Issues:** open issues. **OK** offers **Reply** (type a comment) and **Mark as resolved**.
 - **Search:** opens the keyboard and shows matching movies and series.
+
+![A title in Seerr with its scores](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/seerr-detail.png)
 
 ![Seerr requests](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/seerr-requests.png)
 
@@ -135,45 +147,54 @@ The tabs are **Discover**, **Requests**, **Issues** and **Search**.
 
 Queries and blocks today, the share blocked, domains on blocklists and active clients, a chart of the last 24 hours (blocked against all queries), the top blocked domains and the top clients. The corner shows the API version and whether blocking is on.
 
-The buttons pause blocking for **5 minutes**, **30 minutes** or **1 hour**, or **Turn off** blocking; while it is paused or off, one button turns it back on. **Left** and **Right** move between buttons, **OK** chooses. Works with Pi-hole v5 and v6.
+The buttons pause blocking for **5 minutes**, **30 minutes** or **1 hour**, or **Turn off** blocking; while it is paused or off, one button turns it back on. **Left** and **Right** move between buttons, **OK** chooses. **Hold OK** offers **Update block lists** and **Restart the DNS server** (Pi-hole v6). Works with Pi-hole v5 and v6.
 
 ## NZBGet
 
 ![NZBGet](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/nzbget.png)
 
-Speed, what is left to download, free disk space, how many items are queued and the speed limit, with a line for paused post-processing, news servers and uptime. The corner shows whether it is downloading, paused or idle. Below, the **queue** (name, status, category, size and progress; a repairing or unpacking item says so) and the **history** (completed, warning or failed, with the reason). **Up** and **Down** scroll the list in focus, **Right** moves to the history and **Left** back to the queue (and from the queue to the menu).
+Speed, what is left to download, free disk space, how many items are queued and the speed limit, with a line for paused post-processing, news servers and uptime. The corner shows whether it is downloading, paused or idle. Below, the **queue** (name, status, category, size and progress; a repairing or unpacking item says so) and the **history** (completed, warning or failed, with the reason). **Up** and **Down** move through the list in focus, **Right** goes to the history and **Left** back to the queue (and from the queue to the menu).
 
-On the dashboard NZBGet shares the downloads card with SABnzbd and Pi-hole.
+- **OK** on a download: **Pause** or **Resume**, **Move to the top**, **Move to the bottom** and **Delete** (after asking).
+- **OK** on a history line: **Download again** and **Remove from the history**.
+- **Hold OK:** pause or resume everything and limit the speed.
+
+![A download's menu in NZBGet](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/nzbget-menu.png)
 
 ## qBittorrent
 
 ![qBittorrent](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/qbittorrent.png)
 
-Download and upload speed, how many torrents are downloading, how many are completed, how many have errors, and the speed limits. The corner shows whether it is downloading, seeding or idle. Below, the torrents **still downloading** (name, state, speed, time left, category, size and progress) and the **completed** ones (state, upload speed, ratio, size). **Up** and **Down** scroll the list in focus and the outlined torrent at its top is the one **OK** acts on: **OK** opens its menu (**Pause** or **Resume**, **Remove, keep files**, **Remove and delete files**; both removals ask to confirm). Holding **OK** (or the menu key) opens the options for all torrents: **Pause all**, **Resume all** and **Alternative speed limits** (ticked while on). **Right** moves to the completed list and **Left** back (and from the first list to the menu).
+Download and upload speed, how many torrents are downloading, how many are completed, how many have errors, and the speed limits. The corner shows whether it is downloading, seeding or idle. Below, the torrents **still downloading** (name, state, speed, time left, category, size and progress) and the **completed** ones (state, upload speed, ratio, size). **Up** and **Down** move through the list in focus, **Right** goes to the completed list and **Left** back (and from the first list to the menu).
+
+- **OK** on a torrent: **Pause** or **Resume**, **Category**, **Move to the top**, **Move to the bottom**, **Ask the trackers again**, **Check the files**, **Remove, keep files** and **Remove and delete files** (both removals ask first).
+- **Hold OK:** **Pause all**, **Resume all**, **Alternative speed limits** (ticked while on) and **Download speed limit**.
+
+![A torrent's menu in qBittorrent](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/qbittorrent-menu.png)
 
 ## Prowlarr
 
 ![Prowlarr](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/prowlarr.png)
 
-How many indexers are on, how many are blocked, the searches and grabs Prowlarr has counted and the average response time. The corner says whether everything is healthy, indexers are blocked or Prowlarr reports warnings. Below, the **indexers** (name, working, blocked or off, protocol, privacy, searches, grabs, failures and response time; a blocked one says until when) with the problem ones first, and **health** (the warnings and errors Prowlarr shows). **Up** and **Down** scroll the list in focus, **Right** moves to health and **Left** back to the indexers (and from the indexers to the menu).
+How many indexers are on, how many are blocked, the searches and grabs Prowlarr has counted and the average response time. The corner says whether everything is healthy, indexers are blocked or Prowlarr reports warnings. Below, the **indexers** (name, working, blocked or off, protocol, privacy, searches, grabs, failures and response time; a blocked one says until when) with the problem ones first, and **health** (the warnings and errors Prowlarr shows). **Up** and **Down** move through the list in focus, **Right** goes to health and **Left** back to the indexers (and from the indexers to the menu). **OK** on an indexer offers **Test** and switching it on or off. **Hold OK** tests all indexers or sends them to the connected apps again.
 
 ## Tautulli
 
 ![Tautulli](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/tautulli.png)
 
-How many streams are running, how many are direct and how many are transcoding, and the bandwidth Tautulli reports. The corner says who is watching. Below, **now playing** (title, play state, viewer, progress, direct play or transcode, player and bandwidth), **recently watched** (title, when, viewer and how much was watched) and **libraries** (how many movies, shows with episodes, artists with tracks). It refreshes every 10 seconds. **Up** and **Down** scroll the list in focus, **Right** moves on to the next list and **Left** back (and from the first list to the menu).
+How many streams are running, how many are direct and how many are transcoding, and the bandwidth Tautulli reports. The corner says who is watching. Below, **now playing** (title, play state, viewer, progress, direct play or transcode, player and bandwidth), **recently watched** (title, when, viewer and how much was watched) and **libraries** (how many movies, shows with episodes, artists with tracks). It refreshes every 10 seconds. **Up** and **Down** move through the list in focus, **Right** goes on to the next list and **Left** back (and from the first list to the menu). **OK** on a stream stops it, after asking (Plex allows this only with a Plex Pass). **Hold OK** refreshes the libraries.
 
 ## Transmission
 
 ![Transmission](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/transmission.png)
 
-Download and upload speed, how many torrents are downloading, how many are completed, how many have errors, and the speed limit that applies now (the alternative limits when they are on). The corner shows whether it is downloading, seeding or idle. Below, the torrents **still downloading** (name, state, speed, time left, label, size and progress) and the **completed** ones (state, upload speed, ratio, size). A torrent with an error shows Transmission's own message in red. **Up** and **Down** scroll the list in focus, **Right** moves to the completed list and **Left** back (and from the first list to the menu).
+Download and upload speed, how many torrents are downloading, how many are completed, how many have errors, and the speed limit that applies now (the alternative limits when they are on). The corner shows whether it is downloading, seeding or idle. Below, the torrents **still downloading** (name, state, speed, time left, label, size and progress) and the **completed** ones (state, upload speed, ratio, size). A torrent with an error shows Transmission's own message in red. **OK** on a torrent offers starting or stopping it, its place in the queue, **Ask the trackers again**, **Check the files** and removing it (after asking). **Hold OK** starts or stops everything and switches the alternative speed limits.
 
 ## Deluge
 
 ![Deluge](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/deluge.png)
 
-Download and upload speed, how many torrents are downloading, how many are completed, how many have errors, and the speed limits that apply. The corner shows whether it is downloading, seeding or idle. Below, the torrents **still downloading** (name, state, speed, time left, size and progress) and the **completed** ones (state, upload speed, ratio, size). A torrent in the error state shows Deluge's own message in red. **Up** and **Down** scroll the list in focus, **Right** moves to the completed list and **Left** back (and from the first list to the menu). It refreshes every 5 seconds.
+Download and upload speed, how many torrents are downloading, how many are completed, how many have errors, and the speed limits that apply. The corner shows whether it is downloading, seeding or idle. Below, the torrents **still downloading** (name, state, speed, time left, size and progress) and the **completed** ones (state, upload speed, ratio, size). A torrent in the error state shows Deluge's own message in red. **OK** on a torrent offers pausing or resuming it, its place in the queue, **Ask the trackers again**, **Check the files** and removing it (after asking). **Hold OK** pauses or resumes everything and sets the download speed limit. It refreshes every 5 seconds.
 
 ## Uptime Kuma
 
@@ -197,13 +218,47 @@ The latest download and upload speed, ping and the time of the last test, then t
 
 ![AdGuard Home](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/adguard.png)
 
-Today's DNS queries, how many were blocked, the blocked share and the average response time, then the protection buttons: pause for **5 minutes**, **30 minutes** or **1 hour**, or **Turn off**. While protection is paused or off the first button turns it back on, and the corner shows the time left. Below are a chart of the last 24 hours (all queries and the blocked part) and the top queried domains, top blocked domains and busiest devices. **Left** and **Right** move between the buttons, **OK** presses one, and **Left** or **Back** returns to the side menu. It refreshes every 10 seconds.
+Today's DNS queries, how many were blocked, the blocked share and the average response time, then the protection buttons: pause for **5 minutes**, **30 minutes** or **1 hour**, or **Turn off**. While protection is paused or off the first button turns it back on, and the corner shows the time left. Below are a chart of the last 24 hours (all queries and the blocked part) and the top queried domains, top blocked domains and busiest devices. **Left** and **Right** move between the buttons, **OK** presses one, and **Left** or **Back** returns to the side menu.
+
+**Hold OK** for the options: **Block malware and phishing** and **Block adult sites** (ticked while on), **Update block lists** and **Clear the DNS cache**.
+
+![AdGuard Home's options](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/adguard-options.png)
+
+## Technitium DNS Server
+
+![Technitium DNS Server](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/technitium.png)
+
+The last day's DNS queries, how many were blocked and by how much, and how many clients asked, with a chart of the last 24 hours and the top queried domains, top blocked domains and busiest clients. The buttons pause blocking for **5 minutes**, **30 minutes** or **1 hour**. **Hold OK** switches **Blocking** off or on until you change it back, updates the block lists or clears the DNS cache.
+
+## Blocky
+
+![Blocky](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/blocky.png)
+
+Whether blocking is on, the last day's queries, how many were blocked and answered from the cache, and the top domains, blocked domains and clients. The buttons are **Enable blocking**, **Pause 5 minutes**, **Pause 30 minutes**, **Refresh lists** and **Flush cache**. **Down** goes to the lists, **Left** and **Right** move between them.
+
+## Numa
+
+![Numa](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/numa.png)
+
+Queries, blocked and cached answers, how many domains are listed and where the answers came from. The buttons switch blocking on or off, pause it for 5 or 30 minutes, resume it and clear the cache.
+
+## Prometheus
+
+![Prometheus](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/prometheus.png)
+
+How many scrape targets are up and down and how many alerts are firing, with a list of the targets that are down and one of the alerts. **Reload configuration** makes Prometheus read its files again, when it was started with that allowed.
+
+## Grafana
+
+![Grafana](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/grafana.png)
+
+The state of Grafana's database, and your dashboards and data sources. Read-only. **Up** and **Down** scroll a list, **Left** and **Right** move between them.
 
 ## Bazarr
 
 ![Bazarr](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/bazarr.png)
 
-How many episodes and movies are still missing a subtitle, how many subtitle providers work, how many health issues Bazarr reports and how many announcements are waiting. The corner says whether there are health issues, paused providers or missing subtitles. Below, the **missing subtitles** (the first 30 episodes and 30 movies, with the languages that are missing; forced and hearing-impaired ones say so) and **providers and health** (Bazarr's health issues, then each provider: working, or paused with when it tries again). **Up** and **Down** scroll the list in focus, **Right** moves to providers and health and **Left** back (and from the first list to the menu).
+How many episodes and movies are still missing a subtitle, how many subtitle providers work, how many health issues Bazarr reports and how many announcements are waiting. The corner says whether there are health issues, paused providers or missing subtitles. Below, the **missing subtitles** (the first 30 episodes and 30 movies, with the languages that are missing; forced and hearing-impaired ones say so) and **providers and health** (Bazarr's health issues, then each provider: working, or paused with when it tries again). **Up** and **Down** move through the list in focus, **Right** goes to providers and health and **Left** back (and from the first list to the menu). **OK** on a missing subtitle searches for it now (for an episode, for its whole series). **Hold OK** lets paused providers try again or runs one of Bazarr's tasks.
 
 ## My sites
 
@@ -225,7 +280,7 @@ The script reads the site list from BrewDash's settings on the TV, builds one ap
 
 ![Settings](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/settings.png)
 
-The left side lists each service in use with its address, connection state and version (the same apps as the side menu; the others wait under **More services**). Six rows show at a time; with more, the list scrolls with **Up** and **Down**. Below it, always in place, come **Online lists**, **More services**, **Set up with your phone** and **About BrewDash** (**Right** from the phone button). The right side shows free space on each root folder Radarr and Sonarr store media in (each folder once, with its free and total space; when the server does not report a folder's size, the size of the drive it is on), using the full height of the screen. The header adds up the free and total space, counting each drive once. Without Radarr or Sonarr to ask, it explains the highlighted row instead: what the app is and what BrewDash shows of it. When there are more folders than fit, **Right** moves into the list, **Up** and **Down** scroll it and **Left** goes back. Radarr's and Sonarr's health checks are on the **System** tab of each app. While the phone page is open, the right side shows its QR code instead.
+The left side lists each service in use with its address, connection state and version (the same apps as the side menu; the others wait under **More services**). Six rows show at a time; with more, the list scrolls with **Up** and **Down**. Below it, always in place, come **Online lists**, **More services**, **Set up with your phone**, **Appearance** and **About BrewDash** (**Right** from the phone button). The right side shows free space on each root folder Radarr and Sonarr store media in (each folder once, with its free and total space; when the server does not report a folder's size, the size of the drive it is on), using the full height of the screen. The header adds up the free and total space, counting each drive once. Without Radarr or Sonarr to ask, it explains the highlighted row instead: what the app is and what BrewDash shows of it. When there are more folders than fit, **Right** moves into the list, **Up** and **Down** scroll it and **Left** goes back. Radarr's and Sonarr's health checks are on the **System** tab of each app. While the phone page is open, the right side shows its QR code instead.
 
 **A service.** **OK** on a service opens its fields (see [The fields](services.md#connection-fields)). **OK** on a field edits it with the keyboard or toggles it; **hold OK** on the API key or proxy password clears it. **Save and test** saves and shows the result. The box on the right explains the field in focus for that app: for example where in the app to find its API key, its default port, or which login it wants.
 
@@ -235,9 +290,24 @@ The left side lists each service in use with its address, connection state and v
 
 ![Online lists settings](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/online-lists.png)
 
-**More services.** Every app that is not in use yet: the extra apps (NZBGet, qBittorrent, Prowlarr, Tautulli, Bazarr, Transmission, Deluge, Uptime Kuma, dashdot, MySpeed and AdGuard Home) and any of the main five you have switched off, plus the **My sites** switch at the end. The list scrolls; the panel on the right says what the highlighted app is, what BrewDash shows of it, whether it is enabled and its default port. **OK** opens its fields; **OK** on My sites switches it on or off. Once an app is enabled it moves to the Settings list and gets its own screen in the menu.
+**More services.** Every app that is not in use yet: the extra apps (NZBGet, qBittorrent, Prowlarr, Tautulli, Bazarr, Transmission, Deluge, Uptime Kuma, dashdot, MySpeed, AdGuard Home, Technitium DNS Server, Blocky, Prometheus, Grafana and Numa) and any of the main five you have switched off, plus the **My sites** switch at the end. The list scrolls; the panel on the right says what the highlighted app is, what BrewDash shows of it, whether it is enabled and its default port. **OK** opens its fields; **OK** on My sites switches it on or off. Once an app is enabled it moves to the Settings list and gets its own screen in the menu.
 
 ![More services](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/more-services.png)
+
+### Appearance
+
+![Appearance settings](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/appearance.png)
+
+**Settings** → **Appearance**. **Left** and **Right** change the setting in focus, and it applies at once, to every screen and to the phone pages.
+
+| Setting | Choices |
+| --- | --- |
+| **Theme** | Midnight, OLED black, High contrast, Warm |
+| **Accent colour** | The theme's own, or one you pick |
+| **Text size** | Small, normal, large |
+| **Animations** | On or off. Off makes screens, menus and lists jump straight into place, which can help on an older TV |
+| **Dim the screen** | Never, or after 5 to 60 idle minutes, to spare an OLED panel |
+| **Refresh rate** | Fast, normal or relaxed: how often every screen asks your servers for news |
 
 **About BrewDash.** The version and licence, the TMDB notice and logo, credits for the other data sources, and the **Open-source licences** row. **OK** opens the licences, **Back** closes the page.
 

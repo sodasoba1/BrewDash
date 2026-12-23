@@ -11,15 +11,18 @@ Each card's header is one line: where the data comes from, then what the card sh
 | **Search and shortcuts** | The search bar, then buttons: pause or resume downloads, search for missing movies, search for missing episodes, phone setup, My sites (while switched on). Buttons for services you have not set up are left out. **Down** moves from the search bar to the buttons. | The search bar opens the keyboard and then [Search](screens.md#search); a button does its job. |
 | **SABnzbd** | Downloads per day for the last two weeks. **Play/Pause** pauses or resumes SABnzbd. Half width by default. | Opens SABnzbd. |
 | **NZBGet** | Speed, what is left and the first downloads in the queue. Half width by default. | Opens NZBGet. |
-| **Pi-hole** | Today's queries, blocks and blocked share, and a 24-hour chart. Half width by default. | Opens Pi-hole. |
+| **Pi-hole**, **AdGuard Home**, **Technitium** | The day's queries, blocks and blocked share, and a 24-hour chart. | Opens the app. |
 | **Airing next** | Sonarr episodes airing in the next two weeks. | Opens the series. |
 | **Recently downloaded** | The latest imports from Radarr and Sonarr. | Opens the movie or series. |
 | **Pending requests** | Seerr requests waiting for approval. | Approve, decline or delete. |
 | **Coming soon** | Radarr movies with a cinema, digital or disc release in the next 90 days. | Opens the movie. |
 | **Online rows** | Trending, popular and upcoming movies and series, the most anticipated titles, tonight's TV and anime (see [Online lists](online-lists.md)). Titles you already have are left out. | Opens a detail page (below). |
 | **Missing movies** | Monitored Radarr movies without a file. | Opens the movie. |
+| **One card per extra app** | qBittorrent, Transmission, Deluge, Prowlarr, Tautulli, Bazarr, Uptime Kuma, dashdot, MySpeed, Blocky, Prometheus, Grafana and Numa: its state, three key numbers and a few lines, such as active torrents, monitors that are down or firing alerts. | Opens the app. |
 
 ![Online rows on the dashboard](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/dashboard-rows.png)
+
+![Cards for the extra apps](https://raw.githubusercontent.com/sodasoba1/BrewDash/main/docs/screenshots/dashboard-apps.png)
 
 **Adding from a row.** For a title you do not have, **OK** opens a detail page with the poster, year, age rating, runtime, genres and overview, and one button: **Add to Radarr…** or **Add to Sonarr…**, which asks for the quality profile and root folder. A title you already have shows **Open in library** instead. Without Radarr or Sonarr, the title opens in Seerr to request it.
 
