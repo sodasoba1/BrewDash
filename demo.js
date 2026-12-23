@@ -38,6 +38,7 @@ const module = {
   },
 };
 
+const webgl = Boolean(document.createElement('canvas').getContext('webgl'));
 const script = document.createElement('script');
 script.src = 'brewdash.js';
 script.onload = () =>
@@ -45,7 +46,8 @@ script.onload = () =>
     status.textContent = `The demo could not start: ${error}`;
   });
 script.onerror = () => (status.textContent = 'The demo files are missing.');
-document.body.append(script);
+if (webgl) document.body.append(script);
+else status.textContent = 'This demo needs WebGL. Turn on graphics acceleration in the browser, or try another one.';
 
 // On-screen remote: sends the same key events a keyboard would.
 const codes = { ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, Enter: 13, Escape: 27, Tab: 9, PageUp: 33, PageDown: 34 };
