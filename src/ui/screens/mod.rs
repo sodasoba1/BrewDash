@@ -1,8 +1,11 @@
 //! One module per section, plus pieces they share.
 pub mod about;
 pub mod adguard;
+pub mod appearance;
 pub mod bazarr;
 pub mod calendar;
+pub mod cards;
+pub mod choose;
 pub mod common;
 pub mod dashboard;
 pub mod dashdot;
@@ -11,6 +14,7 @@ pub mod licences;
 pub mod myspeed;
 pub mod nzbget;
 pub mod online;
+pub mod panel;
 pub mod pihole;
 pub mod prowlarr;
 pub mod qbittorrent;
@@ -23,6 +27,7 @@ pub mod sites;
 pub mod sonarr;
 pub mod stats;
 pub mod tautulli;
+pub mod technitium;
 pub mod transmission;
 pub mod uptimekuma;
 
@@ -49,6 +54,19 @@ pub fn make(section: Section) -> Box<dyn Screen> {
         Section::Dashdot => Box::new(dashdot::Dashdot::default()),
         Section::Myspeed => Box::new(myspeed::Myspeed::default()),
         Section::Adguard => Box::new(adguard::Adguard::default()),
+        Section::Technitium => Box::new(technitium::Technitium::default()),
+        Section::Blocky => Box::new(panel::PanelScreen::new(
+            crate::core::config::ServiceKind::Blocky,
+        )),
+        Section::Prometheus => Box::new(panel::PanelScreen::new(
+            crate::core::config::ServiceKind::Prometheus,
+        )),
+        Section::Grafana => Box::new(panel::PanelScreen::new(
+            crate::core::config::ServiceKind::Grafana,
+        )),
+        Section::Numa => Box::new(panel::PanelScreen::new(
+            crate::core::config::ServiceKind::Numa,
+        )),
         Section::Sites => Box::new(sites::Sites::default()),
     }
 }

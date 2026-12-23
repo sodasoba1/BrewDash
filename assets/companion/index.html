@@ -6,13 +6,13 @@
 <meta name="referrer" content="no-referrer">
 <title>BrewDash setup</title>
 <style>
-  :root { color-scheme: dark; --bg:#0f1115; --card:#1b1f26; --hi:#262c35; --text:#fff; --muted:#9aa4ae; --accent:#5fd38d; --red:#e5534b; }
+  :root { color-scheme: dark; --bg:#0f1115; --card:#1b1f26; --hi:#262c35; --text:#fff; --muted:#9aa4ae; --accent:#5fd38d; --red:#e5534b; --top:#1c3240; --bottom:#191d24; --line:#3a424c; }
   * { box-sizing: border-box; }
   body { margin:0; font:16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--text); }
   main { max-width:560px; margin:0 auto; padding:20px 16px 60px; }
   h1 { font-size:24px; margin:8px 0 4px; }
   p.lead { color:var(--muted); margin:0 0 20px; }
-  details { background:linear-gradient(#1c3240,#191d24); border-radius:16px; margin:0 0 14px; padding:4px 16px; }
+  details { background:linear-gradient(var(--top),var(--bottom)); border-radius:16px; margin:0 0 14px; padding:4px 16px; }
   summary { cursor:pointer; list-style:none; padding:14px 0; display:flex; justify-content:space-between; align-items:center; }
   summary::-webkit-details-marker { display:none; }
   summary b { font-size:18px; }
@@ -22,18 +22,21 @@
   .state.bad { color:var(--red); }
   label { display:block; font-size:13px; color:var(--muted); margin:12px 0 4px; }
   .secret { -webkit-text-security: disc; }
-  input[type=text], input[type=password], input[type=number], textarea { width:100%; padding:12px; border-radius:10px; border:1px solid #333a44; background:var(--bg); color:var(--text); font:inherit; }
+  input[type=text], input[type=password], input[type=number], textarea { width:100%; padding:12px; border-radius:10px; border:1px solid var(--line); background:var(--bg); color:var(--text); font:inherit; }
   .row { display:flex; gap:10px; }
   .row > * { flex:1; }
   .check { display:flex; align-items:center; gap:10px; margin:14px 0 0; color:var(--text); font-size:15px; }
   .check input { width:20px; height:20px; }
   .buttons { display:flex; gap:10px; margin:16px 0 14px; }
   button { flex:1; padding:12px; border-radius:999px; border:0; font:600 15px system-ui, sans-serif; background:var(--hi); color:var(--text); }
-  button.primary { background:var(--accent); color:#0f1115; }
+  button.primary { background:var(--accent); color:var(--bg); }
   .hint { font-size:12px; color:var(--muted); margin-top:4px; }
   section.type { background:var(--card); border-radius:16px; padding:16px; margin-top:24px; }
   #toast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); background:var(--hi); padding:10px 18px; border-radius:999px; opacity:0; transition:opacity .2s; }
   #toast.show { opacity:1; }
+  /* Opened from one app's settings: only that app. */
+  .one section.type { display:none; }
+  .one summary { pointer-events:none; }
 </style>
 </head>
 <body>
@@ -109,16 +112,17 @@ function render(state) {
     const login = s.auth === "login";
     const form = el("form");
     form.append(
-      el("label", { className: "check" }, el("input", { type: "checkbox", name: "enabled", checked: s.enabled }), "Enabled"),
+      el("label", { className: "check" }, el("input", { type: "checkbox", name: "enabled", checked: s.enabled || (state.only && !s.host) }), "Enabled"),
       field("host", "IP address or hostname", s.host, "text", "For example 192.168.1.20 or nas.local"),
       el("div", { className: "row" },
         field("port", "Port", s.port, "number", `Empty for 80/443. Usually ${s.defaultPort}`),
-        field("base_url", "Base URL", s.baseUrl, "text", "For example /" + s.key + " (may be empty)")),
+        field("base_url", "Base URL", s.baseUrl, "text", s.baseHint)),
       el("label", { className: "check" }, el("input", { type: "checkbox", name: "https", checked: s.https }), "Use HTTPS"),
-      ...(login ? [] : [field("api_key", s.secretLabel || "API key", "", "password", s.hasApiKey ? `Saved (${s.apiKey}). Leave empty to keep it.` : "Settings → General in the app")]),
+      ...(login ? [] : [field("api_key", s.secretLabel || "API key", "", "password", s.hasApiKey ? `Saved (${s.apiKey}). Leave empty to keep it.` : s.keyHint)]),
       el("div", { className: "row" },
         field("username", login ? "Username" : "Proxy username (optional)", s.username),
         field("password", login ? "Password" : "Proxy password", "", "password", s.hasPassword ? "Saved. Leave empty to keep it." : "")),
+      ...(s.loginHint ? [el("div", { className: "hint", textContent: s.loginHint })] : []),
       ...(login && s.proxyLogin ? [el("div", { className: "row" },
         field("proxy_username", "Proxy username (optional)", s.proxyUsername, "text", "Only if a reverse proxy asks for a login"),
         field("proxy_password", "Proxy password", "", "password", s.hasProxyPassword ? "Saved. Leave empty to keep it." : ""))] : []),
@@ -144,7 +148,7 @@ function render(state) {
       }
       save(s.key, patch, true);
     });
-    root.append(el("details", { open: !s.host }, el("summary", {}, el("span", {}, el("b", { textContent: s.name }), " ", el("small", { textContent: s.tagline })), status), form));
+    root.append(el("details", { open: state.only || !s.host }, el("summary", {}, el("span", {}, el("b", { textContent: s.name }), " ", el("small", { textContent: s.tagline })), status), form));
   }
 }
 async function save(key, patch, test) {
@@ -175,7 +179,7 @@ async function refresh() {
       const form = [...document.querySelectorAll("#services form")][state.services.indexOf(s)];
       if (!form) continue;
       const key = form.querySelector('[data-hint="api_key"]');
-      if (key) key.textContent = s.hasApiKey ? `Saved (${s.apiKey}). Leave empty to keep it.` : "Not set. Copy it from the app's settings.";
+      if (key) key.textContent = s.hasApiKey ? `Saved (${s.apiKey}). Leave empty to keep it.` : s.keyHint;
       const pass = form.querySelector('[data-hint="password"]');
       if (pass) pass.textContent = s.hasPassword ? "Saved. Leave empty to keep it." : "";
     }

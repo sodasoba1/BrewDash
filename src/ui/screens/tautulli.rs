@@ -1,9 +1,15 @@
-//! Tautulli: who is watching now, the recent watch history and the library sizes. Read-only.
-use super::common::{not_set_up, not_set_up_key};
+//! Tautulli: who is watching now (OK stops a stream), the watch history and the library sizes.
+use super::common::{not_set_up, not_set_up_key, run_action};
 use crate::core::config::ServiceKind;
 use crate::domain::tautulli::{self, Activity, Library, Overview, Play, Session};
 use crate::graphics::renderer::{Color, Rect, Renderer, Weight};
-use crate::ui::{Action, Ctx, Hit, Key, Screen, format, jobs::Loader, theme::*, widgets, zone};
+use crate::ui::{
+    Action, Ctx, Hit, Key, Screen, format,
+    jobs::Loader,
+    menu::{Item, Menu},
+    theme::*,
+    widgets, zone,
+};
 
 const KIND: ServiceKind = ServiceKind::Tautulli;
 const ROW: f32 = 76.;
@@ -21,17 +27,17 @@ pub fn load(ctx: &mut Ctx, loader: &mut Loader<Overview>, every: f64) {
 /// "2 watching", "Nobody watching", with its colour.
 pub fn status_label(a: &Activity) -> (String, Color) {
     match a.sessions.len() {
-        0 => ("Nobody watching".into(), MUTED),
-        n => (format!("{n} watching"), ACCENT),
+        0 => ("Nobody watching".into(), MUTED()),
+        n => (format!("{n} watching"), ACCENT()),
     }
 }
 
 fn state_label(state: &str) -> (&'static str, Color) {
     match state {
-        "playing" => ("Playing", ACCENT),
-        "paused" => ("Paused", ORANGE),
-        "buffering" => ("Buffering", ORANGE),
-        _ => ("Active", MUTED),
+        "playing" => ("Playing", ACCENT()),
+        "paused" => ("Paused", ORANGE()),
+        "buffering" => ("Buffering", ORANGE()),
+        _ => ("Active", MUTED()),
     }
 }
 
@@ -66,11 +72,40 @@ fn play_sub(x: &Play) -> String {
     parts.join(" · ")
 }
 
+/// One stream: stopping it always asks first.
+fn session_menu(x: &Session) -> Menu {
+    let id = x.id.clone();
+    Menu::confirm(
+        format!("Stop {} for {}?", x.title, x.user),
+        "Stop the stream (Plex Pass)",
+        move |ctx| {
+            run_action(ctx, KIND, "Stream stopped", move |t, c| {
+                tautulli::terminate(t, c, &id)
+            })
+        },
+    )
+}
+
+fn options_menu() -> Menu {
+    Menu::new(
+        "Tautulli options",
+        vec![Item::new("Refresh libraries", "refresh-outline", |ctx| {
+            run_action(
+                ctx,
+                KIND,
+                "Libraries refreshed",
+                tautulli::refresh_libraries,
+            )
+        })],
+    )
+}
+
 #[derive(Default)]
 pub struct Tautulli {
     data: Loader<Overview>,
     list: usize,
     offset: [usize; LISTS],
+    scroll: [widgets::Scroll; LISTS],
 }
 
 impl Tautulli {
@@ -93,6 +128,12 @@ impl Screen for Tautulli {
         if !ctx.configured(KIND) {
             return hit.zone == zone::BUTTONS;
         }
+        let list = usize::from(hit.zone.wrapping_sub(zone::ROWS));
+        if list < LISTS && hit.index < self.len(list) {
+            self.list = list;
+            self.offset[list] = hit.index;
+            return true;
+        }
         false
     }
 
@@ -107,6 +148,17 @@ impl Screen for Tautulli {
             Key::Left => self.list -= 1,
             Key::Right => self.list = (list + 1).min(LISTS - 1),
             Key::Back => return Action::FocusRail,
+            Key::Menu => return Action::Push(Box::new(options_menu())),
+            Key::Ok if list == 0 => {
+                let menu = self.data.data.as_ref().and_then(|o| {
+                    let all = &o.activity.sessions;
+                    all.get(self.offset[0].min(all.len().saturating_sub(1)))
+                        .map(session_menu)
+                });
+                if let Some(menu) = menu {
+                    return Action::Push(Box::new(menu));
+                }
+            }
             Key::Up => self.offset[list] = self.offset[list].saturating_sub(1),
             Key::Down => self.offset[list] = (self.offset[list] + 1).min(last),
             Key::PageUp => self.offset[list] = self.offset[list].saturating_sub(5),
@@ -156,7 +208,7 @@ impl Screen for Tautulli {
                 &format!("v{}", o.version),
                 SMALL,
                 Weight::Regular,
-                FAINT,
+                FAINT(),
             );
         }
         if let Some(error) = &self.data.error {
@@ -167,23 +219,23 @@ impl Screen for Tautulli {
                 error,
                 SMALL,
                 Weight::Regular,
-                RED,
+                RED(),
                 900.,
             );
         }
 
         let a = &o.activity;
         let tiles = [
-            (a.sessions.len().to_string(), "Watching now", TEXT),
+            (a.sessions.len().to_string(), "Watching now", TEXT()),
             (
                 (a.direct_play + a.direct_stream).to_string(),
                 "Direct",
-                TEXT,
+                TEXT(),
             ),
             (
                 a.transcode.to_string(),
                 "Transcoding",
-                if a.transcode > 0 { ORANGE } else { TEXT },
+                if a.transcode > 0 { ORANGE() } else { TEXT() },
             ),
             (
                 if a.total_kbps > 0 {
@@ -192,14 +244,14 @@ impl Screen for Tautulli {
                     "–".into()
                 },
                 "Bandwidth",
-                MUTED,
+                MUTED(),
             ),
         ];
         let y = 160.;
         let w = (CONTENT.w - 3. * 20.) / 4.;
         for (n, (value, label, color)) in tiles.iter().enumerate() {
             let rect = Rect::new(CONTENT.x + n as f32 * (w + 20.), y, w, 110.);
-            r.gradient(rect, RADIUS, CARD_TOP, CARD_BOTTOM);
+            r.gradient(rect, RADIUS, CARD_TOP(), CARD_BOTTOM());
             widgets::fitted(
                 r,
                 rect.x + 26.,
@@ -217,7 +269,7 @@ impl Screen for Tautulli {
                 label,
                 SMALL,
                 Weight::Regular,
-                MUTED,
+                MUTED(),
                 w - 40.,
             );
         }
@@ -231,7 +283,7 @@ impl Screen for Tautulli {
             &note,
             SMALL,
             Weight::Regular,
-            if o.note.is_some() { ORANGE } else { MUTED },
+            if o.note.is_some() { ORANGE() } else { MUTED() },
             CONTENT.w,
         );
 
@@ -251,19 +303,19 @@ impl Screen for Tautulli {
 }
 
 impl Tautulli {
-    /// Draws the card and returns how many rows fit and where the first row starts.
+    /// Draws the card and returns the rows to draw. Call `r.pop_clip()` after them.
     fn frame(
-        &self,
+        &mut self,
         r: &mut Renderer,
         ctx: &Ctx,
         card: Rect,
         (icon, title, empty): (&str, &str, &str),
         list: usize,
         len: usize,
-    ) -> Option<(usize, usize, f32)> {
+    ) -> Option<Vec<(usize, f32)>> {
         let body = widgets::card(r, ctx.icons, card, icon, "From Tautulli", title);
         if self.list == list {
-            r.rounded(Rect::new(card.x, card.y, 5., 40.), 2.5, ACCENT);
+            r.rounded(Rect::new(card.x, card.y, 5., 40.), 2.5, ACCENT());
         }
         if len == 0 {
             widgets::text(
@@ -273,28 +325,25 @@ impl Tautulli {
                 empty,
                 BODY,
                 Weight::Regular,
-                MUTED,
+                MUTED(),
             );
             return None;
         }
-        let fit = ((card.bottom() - body - 16.) / ROW).floor().max(1.) as usize;
-        let start = self.offset[list].min(len - 1);
-        if len > start + fit {
-            widgets::text_right(
-                r,
-                card.right() - 30.,
-                card.y + 40.,
-                &format!("+{} more", len - start - fit),
-                SMALL,
-                Weight::Regular,
-                FAINT,
-            );
-        }
-        Some((start, fit, body - 6.))
+        let focus = (self.list == list).then_some(self.offset[list]);
+        Some(widgets::rows(
+            r,
+            card,
+            body,
+            ROW,
+            len,
+            list,
+            focus,
+            &mut self.scroll[list],
+        ))
     }
 
     fn draw_sessions(&mut self, r: &mut Renderer, ctx: &Ctx, card: Rect, list: &[Session]) {
-        let Some((start, fit, top)) = self.frame(
+        let Some(rows) = self.frame(
             r,
             ctx,
             card,
@@ -304,8 +353,8 @@ impl Tautulli {
         ) else {
             return;
         };
-        for (n, x) in list.iter().skip(start).take(fit).enumerate() {
-            let y = top + n as f32 * ROW;
+        for (n, y) in rows {
+            let x = &list[n];
             let (state, color) = state_label(&x.state);
             widgets::fitted(
                 r,
@@ -314,7 +363,7 @@ impl Tautulli {
                 &x.title,
                 SMALL,
                 Weight::Semibold,
-                TEXT,
+                TEXT(),
                 card.w - 220.,
             );
             widgets::text_right(
@@ -333,14 +382,15 @@ impl Tautulli {
                 &session_sub(x),
                 19.,
                 Weight::Regular,
-                MUTED,
+                MUTED(),
                 card.w - 60.,
             );
         }
+        r.pop_clip();
     }
 
     fn draw_history(&mut self, r: &mut Renderer, ctx: &Ctx, card: Rect, list: &[Play]) {
-        let Some((start, fit, top)) = self.frame(
+        let Some(rows) = self.frame(
             r,
             ctx,
             card,
@@ -351,8 +401,8 @@ impl Tautulli {
             return;
         };
         let now = format::now().unix_timestamp();
-        for (n, x) in list.iter().skip(start).take(fit).enumerate() {
-            let y = top + n as f32 * ROW;
+        for (n, y) in rows {
+            let x = &list[n];
             widgets::fitted(
                 r,
                 card.x + 30.,
@@ -360,7 +410,7 @@ impl Tautulli {
                 &x.title,
                 SMALL,
                 Weight::Semibold,
-                TEXT,
+                TEXT(),
                 card.w - 260.,
             );
             if x.started > 0 {
@@ -371,7 +421,7 @@ impl Tautulli {
                     &format::ago_seconds(now - x.started),
                     SMALL,
                     Weight::Regular,
-                    FAINT,
+                    FAINT(),
                 );
             }
             widgets::fitted(
@@ -381,14 +431,15 @@ impl Tautulli {
                 &play_sub(x),
                 19.,
                 Weight::Regular,
-                MUTED,
+                MUTED(),
                 card.w - 60.,
             );
         }
+        r.pop_clip();
     }
 
     fn draw_libraries(&mut self, r: &mut Renderer, ctx: &Ctx, card: Rect, list: &[Library]) {
-        let Some((start, fit, top)) = self.frame(
+        let Some(rows) = self.frame(
             r,
             ctx,
             card,
@@ -398,8 +449,8 @@ impl Tautulli {
         ) else {
             return;
         };
-        for (n, x) in list.iter().skip(start).take(fit).enumerate() {
-            let y = top + n as f32 * ROW;
+        for (n, y) in rows {
+            let x = &list[n];
             widgets::fitted(
                 r,
                 card.x + 30.,
@@ -407,7 +458,7 @@ impl Tautulli {
                 &x.name,
                 SMALL,
                 Weight::Semibold,
-                TEXT,
+                TEXT(),
                 card.w - 60.,
             );
             widgets::fitted(
@@ -417,9 +468,10 @@ impl Tautulli {
                 &x.summary(),
                 19.,
                 Weight::Regular,
-                MUTED,
+                MUTED(),
                 card.w - 60.,
             );
         }
+        r.pop_clip();
     }
 }

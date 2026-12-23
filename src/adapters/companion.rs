@@ -22,8 +22,10 @@ const TYPE_PAGE: &str = include_str!("../../assets/companion/type.html");
 enum Mode {
     /// The setup page: settings, sites, accounts and typing.
     Setup,
-    /// The search page: typing only.
+    /// The keyboard's page: typing only.
     Typing,
+    /// One app's settings, opened from that app's settings on the TV.
+    App(ServiceKind),
 }
 const MAX_BODY: usize = 16 * 1024;
 /// The server stops after this long without a request.
@@ -31,6 +33,10 @@ const IDLE: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Default)]
 struct Shared {
+    /// The TV's theme as CSS variables.
+    css: String,
+    /// What the typing page is for.
+    title: String,
     snapshot: Value,
     patches: Vec<(ServiceKind, ServicePatch)>,
     typed: Vec<String>,
@@ -41,6 +47,7 @@ struct Shared {
 
 pub struct Companion {
     pub url: String,
+    mode: Mode,
     shared: Arc<Mutex<Shared>>,
     stop: Arc<AtomicBool>,
 }
@@ -56,6 +63,48 @@ pub enum Event {
 }
 
 /// What the phone may see: everything except secrets, which appear masked.
+/// The page with the TV's colours put over the ones it ships with.
+fn themed(page: &str, shared: &Mutex<Shared>) -> String {
+    let css = shared.lock().map(|s| s.css.clone()).unwrap_or_default();
+    page.replacen("</style>", &format!("  :root {{ {css} }}\n</style>"), 1)
+}
+
+/// Says what is being typed; the title comes from the TV, but is still escaped.
+fn typing_page(shared: &Mutex<Shared>) -> String {
+    let title = shared.lock().map(|s| s.title.clone()).unwrap_or_default();
+    let title = title
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    themed(TYPE_PAGE, shared).replace("{title}", &title)
+}
+
+fn setup_page(shared: &Mutex<Shared>, mode: Mode) -> String {
+    let page = themed(PAGE, shared);
+    match mode {
+        Mode::App(kind) => page
+            .replacen("<body>", "<body class=\"one\">", 1)
+            .replace("BrewDash setup", &format!("{} setup", kind.name())),
+        _ => page,
+    }
+}
+
+/// An app's own page is told about that app only.
+fn snapshot_for(mode: Mode, settings: &Settings) -> Value {
+    let mut all = snapshot(settings);
+    if let Mode::App(kind) = mode {
+        let only: Vec<Value> = all["services"]
+            .as_array_mut()
+            .map(std::mem::take)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|s| s["key"] == kind.key())
+            .collect();
+        return json!({ "only": true, "services": only });
+    }
+    all
+}
+
 pub fn snapshot(settings: &Settings) -> Value {
     let services: Vec<Value> = ServiceKind::ALL
         .iter()
@@ -80,6 +129,9 @@ pub fn snapshot(settings: &Settings) -> Value {
                 "proxyUsername": c.proxy_username,
                 "hasProxyPassword": !c.proxy_password.is_empty(),
                 "secretLabel": match *kind { ServiceKind::Pihole => "App password (v6) or API token (v5), if Pi-hole has a password", ServiceKind::Myspeed => "Password (optional)", ServiceKind::UptimeKuma => "API key (empty if Disable Auth is on)", _ => "API key" },
+                "keyHint": crate::ui::screens::settings::key_source(*kind),
+                "loginHint": if kind.auth() == AuthKind::Login { crate::ui::screens::settings::login_source(*kind) } else { String::new() },
+                "baseHint": format!("For example /{} (may be empty)", kind.key()),
             })
         })
         .collect();
@@ -138,8 +190,25 @@ impl Companion {
 
     /// A typing-only page for the on-screen keyboard: a different port, token and page from
     /// the setup page.
-    pub fn start_typing() -> Result<Self, String> {
-        Self::start_mode(None, Mode::Typing)
+    pub fn start_typing(settings: &Settings, title: &str) -> Result<Self, String> {
+        let page = Self::start_mode(None, Mode::Typing)?;
+        page.wear(settings);
+        if let Ok(mut s) = page.shared.lock() {
+            s.title = title.to_owned();
+        }
+        Ok(page)
+    }
+
+    /// A page with the settings of one app and nothing else.
+    pub fn start_app(settings: &Settings, kind: ServiceKind) -> Result<Self, String> {
+        Self::start_mode(Some(settings), Mode::App(kind))
+    }
+
+    /// Gives the page the TV's colours.
+    fn wear(&self, settings: &Settings) {
+        if let Ok(mut s) = self.shared.lock() {
+            s.css = crate::ui::theme::css(&settings.theme, &settings.accent);
+        }
     }
 
     fn start_mode(settings: Option<&Settings>, mode: Mode) -> Result<Self, String> {
@@ -159,7 +228,10 @@ impl Companion {
         let token = token();
         let url = format!("http://{ip}:{port}/?t={token}");
         let shared = Arc::new(Mutex::new(Shared {
-            snapshot: settings.map_or(Value::Null, snapshot),
+            css: settings
+                .map(|s| crate::ui::theme::css(&s.theme, &s.accent))
+                .unwrap_or_default(),
+            snapshot: settings.map_or(Value::Null, |s| snapshot_for(mode, s)),
             results: json!({}),
             ..Default::default()
         }));
@@ -182,7 +254,30 @@ impl Companion {
                 stop.store(true, Ordering::Relaxed);
             });
         }
-        Ok(Self { url, shared, stop })
+        Ok(Self {
+            url,
+            mode,
+            shared,
+            stop,
+        })
+    }
+
+    /// A page with one event waiting and no server, for the app's own tests.
+    #[cfg(test)]
+    pub fn fake(kind: ServiceKind, event: Event) -> Self {
+        let mut shared = Shared {
+            results: json!({}),
+            ..Default::default()
+        };
+        if let Event::Patch(kind, patch) = event {
+            shared.patches.push((kind, patch));
+        }
+        Self {
+            url: String::new(),
+            mode: Mode::App(kind),
+            shared: Arc::new(Mutex::new(shared)),
+            stop: Arc::new(AtomicBool::new(false)),
+        }
     }
 
     pub fn running(&self) -> bool {
@@ -195,7 +290,8 @@ impl Companion {
 
     pub fn update_snapshot(&self, settings: &Settings) {
         if let Ok(mut s) = self.shared.lock() {
-            s.snapshot = snapshot(settings);
+            s.snapshot = snapshot_for(self.mode, settings);
+            s.css = crate::ui::theme::css(&settings.theme, &settings.accent);
         }
     }
 
@@ -298,9 +394,17 @@ fn query_token(query: &str) -> &str {
         .unwrap_or("")
 }
 
-/// The typing page answers only its own page and typed text; everything else is not there.
+/// The typing page answers only its own page and typed text, an app's page only its own page and
+/// that app's settings; everything else is not there.
 fn allowed(mode: Mode, method: &str, path: &str) -> bool {
-    mode == Mode::Setup || matches!((method, path), ("GET", "/") | ("POST", "/api/type"))
+    match mode {
+        Mode::Setup => true,
+        Mode::Typing => matches!((method, path), ("GET", "/") | ("POST", "/api/type")),
+        Mode::App(_) => matches!(
+            (method, path),
+            ("GET", "/" | "/api/state") | ("POST", "/api/service")
+        ),
+    }
 }
 
 fn handle(
@@ -337,13 +441,13 @@ fn handle(
             &mut stream,
             "200 OK",
             "text/html; charset=utf-8",
-            TYPE_PAGE.as_bytes(),
+            typing_page(shared).as_bytes(),
         ),
         ("GET", "/") => respond(
             &mut stream,
             "200 OK",
             "text/html; charset=utf-8",
-            PAGE.as_bytes(),
+            setup_page(shared, mode).as_bytes(),
         ),
         ("GET", "/api/state") => {
             let value = shared
@@ -363,7 +467,12 @@ fn handle(
             let kind = body
                 .get("key")
                 .and_then(Value::as_str)
-                .and_then(ServiceKind::from_key);
+                .and_then(ServiceKind::from_key)
+                // An app's own page can only change that app.
+                .filter(|kind| match mode {
+                    Mode::App(only) => *kind == only,
+                    _ => true,
+                });
             let patch = body
                 .get("patch")
                 .cloned()
@@ -528,7 +637,7 @@ mod tests {
         let query = |c: &Companion| c.url.split_once('?').unwrap().1.to_owned();
         let (status, body) = get(&typing.url, &format!("/?{}", query(&typing)));
         assert!(status.contains("200"), "{status}");
-        assert!(body.contains("Search on the TV"));
+        assert!(body.contains("Type on the TV"));
         let (status, _) = get(&typing.url, &format!("/api/state?{}", query(&typing)));
         assert!(
             status.contains("404"),
@@ -541,6 +650,57 @@ mod tests {
         );
         typing.stop();
         setup.stop();
+    }
+
+    #[test]
+    fn an_apps_page_knows_and_changes_only_that_app() {
+        let mut settings = Settings::default();
+        settings.radarr.api_key = "radarr-secret-1234".into();
+        settings.sonarr.host = "192.168.1.20".into();
+        let page = Companion::start_at(
+            IpAddr::from([127, 0, 0, 1]),
+            Some(&settings),
+            Mode::App(ServiceKind::Sonarr),
+        )
+        .unwrap();
+        let query = page.url.split_once('?').unwrap().1.to_owned();
+        let (_, body) = get(&page.url, &format!("/?{query}"));
+        assert!(body.contains("Sonarr setup") && body.contains("class=\"one\""));
+        let (_, state) = get(&page.url, &format!("/api/state?{query}"));
+        assert!(state.contains("192.168.1.20") && state.contains("keyHint"));
+        assert!(
+            !state.contains("radarr") && !state.contains("tmdb"),
+            "{state}"
+        );
+        page.update_snapshot(&settings);
+        let (_, state) = get(&page.url, &format!("/api/state?{query}"));
+        assert!(!state.contains("radarr"), "still after a save");
+
+        let send = |key: &str| {
+            let body = format!(r#"{{"key":"{key}","patch":{{"host":"nas.local"}}}}"#);
+            let at = page.url.strip_prefix("http://").unwrap();
+            let mut s = TcpStream::connect(at.split_once('/').unwrap().0).unwrap();
+            write!(
+                s,
+                "POST /api/service?{query} HTTP/1.1\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+            let mut reply = String::new();
+            let _ = s.read_to_string(&mut reply);
+            reply
+        };
+        assert!(send("radarr").contains("400"));
+        assert!(send("sonarr").contains("200 OK"));
+        assert_eq!(page.events().len(), 1);
+        for (method, path) in [
+            ("POST", "/api/type"),
+            ("POST", "/api/sites"),
+            ("POST", "/api/accounts"),
+        ] {
+            assert!(!allowed(Mode::App(ServiceKind::Sonarr), method, path));
+        }
+        page.stop();
     }
 
     #[test]

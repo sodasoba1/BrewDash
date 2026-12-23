@@ -1,6 +1,7 @@
 //! On-screen keyboard. Text can also come from a hardware keyboard, the setup page, or the
 //! keyboard's own typing page (Phone shows its QR code beside the keys).
 use super::{Action, Ctx, Key, Screen, theme::*, widgets};
+use crate::core::config::{ServiceConfig, ServiceKind};
 use crate::graphics::renderer::{Rect, Renderer, Weight};
 
 type Done = Box<dyn FnOnce(String, &mut Ctx) -> Action>;
@@ -15,6 +16,8 @@ pub struct Keyboard {
     col: usize,
     done: Option<Done>,
     shift: bool,
+    /// Set while filling in an app's settings: Phone then opens that app's own page.
+    app: Option<(ServiceKind, ServiceConfig)>,
 }
 
 impl Keyboard {
@@ -30,7 +33,14 @@ impl Keyboard {
             col: 0,
             done: Some(Box::new(done)),
             shift: false,
+            app: None,
         }
+    }
+
+    /// The keyboard fills in a field of `kind`'s settings; `now` is what they hold on screen.
+    pub fn for_app(mut self, kind: ServiceKind, now: ServiceConfig) -> Self {
+        self.app = Some((kind, now));
+        self
     }
 
     fn row_len(&self, row: usize) -> usize {
@@ -102,7 +112,14 @@ impl Screen for Keyboard {
                             self.text.pop();
                         }
                         "Clear" => self.text.clear(),
-                        "Phone" => return Action::StartTyping,
+                        "Phone" => {
+                            return match &self.app {
+                                Some((kind, now)) => {
+                                    Action::StartForm(*kind, Box::new(now.clone()))
+                                }
+                                None => Action::StartTyping(self.title.clone()),
+                            };
+                        }
                         _ => return self.submit(ctx),
                     }
                 }
@@ -114,14 +131,14 @@ impl Screen for Keyboard {
     }
 
     fn draw(&mut self, r: &mut Renderer, ctx: &mut Ctx) {
-        r.fill(Rect::new(0., 0., 1920., 1080.), BG.alpha(0.8));
+        r.fill(SHADE, BG().alpha(0.8));
         // With the phone page open the panel widens to hold its QR code beside the keys.
         let panel = if ctx.typing.is_some() {
             Rect::new(60., 170., 1800., 740.)
         } else {
             Rect::new(260., 170., 1400., 740.)
         };
-        r.rounded(panel, 24., PANEL);
+        r.rounded(panel, 24., PANEL());
         widgets::text(
             r,
             panel.x + 50.,
@@ -129,16 +146,16 @@ impl Screen for Keyboard {
             &self.title,
             H2,
             Weight::Semibold,
-            TEXT,
+            TEXT(),
         );
         let qr_w = if ctx.typing.is_some() { 370. } else { 0. };
         let field = Rect::new(panel.x + 50., panel.y + 100., panel.w - 100. - qr_w, 76.);
-        r.rounded(field, 14., BG);
+        r.rounded(field, 14., BG());
         let shown = format!("{}|", self.text);
         let w = r.measure(&shown, H2, Weight::Regular);
         let x = field.x + 24. - (w - (field.w - 48.)).max(0.);
         r.push_clip(field.inset(8.));
-        widgets::text(r, x, field.y + 18., &shown, H2, Weight::Regular, TEXT);
+        widgets::text(r, x, field.y + 18., &shown, H2, Weight::Regular, TEXT());
         r.pop_clip();
 
         let key_w = 84.;
@@ -153,7 +170,7 @@ impl Screen for Keyboard {
                 );
                 let focused = ri == self.row && ci == self.col;
                 crate::ui::hit(rect, crate::ui::zone::KEYS, ri * 20 + ci);
-                r.rounded(rect, 14., if focused { TEXT } else { PANEL_HI });
+                r.rounded(rect, 14., if focused { TEXT() } else { PANEL_HI() });
                 let label = c.to_string();
                 let lw = r.measure(&label, H2, Weight::Semibold);
                 widgets::text(
@@ -163,7 +180,7 @@ impl Screen for Keyboard {
                     &label,
                     H2,
                     Weight::Semibold,
-                    if focused { BG } else { TEXT },
+                    if focused { BG() } else { TEXT() },
                 );
             }
         }
@@ -182,7 +199,15 @@ impl Screen for Keyboard {
             widgets::button(r, ctx.icons, rect, icon, label, focused);
             x += w + 16.;
         }
+        let app = self.app.as_ref().map(|(kind, _)| kind.name());
         let hint = match ctx.typing {
+            Some(url) if app.is_some() => format!(
+                "Scan the code or open {url} on your phone, fill in the form and save it there."
+            ),
+            None if app.is_some() => {
+                "Choose Phone to fill in all of these settings on your phone instead. Play submits."
+                    .into()
+            }
             Some(url) => format!(
                 "Scan the code or open {url} on your phone: what you send is used straight away."
             ),
@@ -190,15 +215,17 @@ impl Screen for Keyboard {
         };
         if let Some(url) = ctx.typing {
             let side = Rect::new(panel.right() - 330., panel.y + 100., 290., 420.);
-            r.rounded(side, 18., BG);
+            r.rounded(side, 18., BG());
             widgets::text(
                 r,
                 side.x + 24.,
                 side.y + 20.,
-                "Type on your phone",
+                &app.map_or("Type on your phone".to_owned(), |name| {
+                    format!("Set up {name}")
+                }),
                 BODY,
                 Weight::Semibold,
-                TEXT,
+                TEXT(),
             );
             widgets::qr(
                 r,
@@ -209,9 +236,12 @@ impl Screen for Keyboard {
                 r,
                 side.x + 24.,
                 side.y + 340.,
-                "This page only types. It closes with the keyboard.",
+                &app.map_or(
+                    "This page only types. It closes with the keyboard.".to_owned(),
+                    |name| format!("This page sets up {name} only. It closes with these settings."),
+                ),
                 16.,
-                FAINT,
+                FAINT(),
                 side.w - 48.,
                 3,
             );
@@ -223,7 +253,7 @@ impl Screen for Keyboard {
             &hint,
             SMALL,
             Weight::Regular,
-            MUTED,
+            MUTED(),
             panel.w - 100.,
         );
     }

@@ -33,6 +33,8 @@ pub struct Overview {
     pub top_queried: Vec<(String, i64)>,
     pub top_blocked: Vec<(String, i64)>,
     pub top_clients: Vec<(String, i64)>,
+    pub safe_browsing: Option<bool>,
+    pub parental: Option<bool>,
 }
 
 fn explain(response: &Response) -> String {
@@ -125,7 +127,62 @@ pub fn overview(t: &dyn Transport, c: &ServiceConfig) -> ApiResult<Overview> {
         top_queried: pairs(stats.get("top_queried_domains")),
         top_blocked: pairs(stats.get("top_blocked_domains")),
         top_clients: pairs(stats.get("top_clients")),
+        safe_browsing: switch(t, c, Guard::SafeBrowsing),
+        parental: switch(t, c, Guard::Parental),
     })
+}
+
+/// AdGuard's own extra filters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Guard {
+    /// Blocks malware and phishing sites.
+    SafeBrowsing,
+    /// Blocks adult sites.
+    Parental,
+}
+
+impl Guard {
+    fn path(self) -> &'static str {
+        match self {
+            Self::SafeBrowsing => "safebrowsing",
+            Self::Parental => "parental",
+        }
+    }
+}
+
+/// Whether a filter is on; `None` when AdGuard does not say (the rest still shows).
+fn switch(t: &dyn Transport, c: &ServiceConfig, guard: Guard) -> Option<bool> {
+    let path = format!("/control/{}/status", guard.path());
+    call(t, c, Method::Get, &path, None)
+        .ok()?
+        .get("enabled")?
+        .as_bool()
+}
+
+pub fn set_guard(t: &dyn Transport, c: &ServiceConfig, guard: Guard, on: bool) -> ApiResult<()> {
+    let state = if on { "enable" } else { "disable" };
+    let path = format!("/control/{}/{state}", guard.path());
+    call(t, c, Method::Post, &path, None).map(|_| ())
+}
+
+/// Downloads the block lists again.
+pub fn refresh_lists(t: &dyn Transport, c: &ServiceConfig) -> ApiResult<()> {
+    let body = json!({ "whitelist": false });
+    let r = super::api::started(t.send(
+        Method::Post,
+        c,
+        "/control/filtering/refresh",
+        KeyAuth::None,
+        Some(&body),
+    ))?;
+    match r {
+        Some(r) if r.status / 100 != 2 => Err(explain(&r)),
+        _ => Ok(()),
+    }
+}
+
+pub fn clear_cache(t: &dyn Transport, c: &ServiceConfig) -> ApiResult<()> {
+    call(t, c, Method::Post, "/control/cache_clear", None).map(|_| ())
 }
 
 /// Turns protection on, or off for `seconds` (None: until turned back on).
@@ -202,5 +259,21 @@ mod tests {
         );
         let other = Fake::new().on(Method::Get, "/control/status", 200, r#"{"foo":1}"#);
         assert!(test(&other, &config()).unwrap_err().contains("AdGuard"));
+    }
+
+    #[test]
+    fn extra_filters_switch_and_the_lists_refresh() {
+        let c = config();
+        let fake = Fake::new()
+            .on(Method::Post, "/control/parental/disable", 200, "")
+            .on(
+                Method::Post,
+                "/control/filtering/refresh",
+                200,
+                r#"{"updated":2}"#,
+            );
+        set_guard(&fake, &c, Guard::Parental, false).unwrap();
+        refresh_lists(&fake, &c).unwrap();
+        assert!(clear_cache(&fake, &c).is_err());
     }
 }

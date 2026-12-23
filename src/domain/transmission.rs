@@ -1,6 +1,6 @@
 //! Transmission over its RPC (`/transmission/rpc`): transfer speeds and the torrent list.
 //!
-//! Read-only. Every request needs a session id (`X-Transmission-Session-Id`): a request without
+//! Reading, plus start, stop and remove for torrents. Every request needs a session id (`X-Transmission-Session-Id`): a request without
 //! a valid one is answered with 409 and the right id in a header, and is sent again with it. The
 //! id is kept in memory only (per server and login). Transmission 4.1 and later also speak
 //! JSON-RPC 2.0 (snake_case names) and say so in `X-Transmission-Rpc-Version` on that 409; the
@@ -205,6 +205,34 @@ fn call(
         }
     }
     Err("Transmission kept refusing the session: try again".into())
+}
+
+/// Starts (`start`) or stops one torrent, or all of them when `id` is `None`.
+pub fn set_running(
+    t: &dyn Transport,
+    c: &ServiceConfig,
+    id: Option<i64>,
+    start: bool,
+) -> ApiResult<()> {
+    let args = id.map_or_else(|| json!({}), |id| json!({"ids": [id]}));
+    let method = if start {
+        "torrent-start"
+    } else {
+        "torrent-stop"
+    };
+    call(t, c, method, args.clone(), args).map(|_| ())
+}
+
+/// Removes a torrent, with its downloaded data when `data` is set.
+pub fn remove(t: &dyn Transport, c: &ServiceConfig, id: i64, data: bool) -> ApiResult<()> {
+    call(
+        t,
+        c,
+        "torrent-remove",
+        json!({"ids": [id], "delete-local-data": data}),
+        json!({"ids": [id], "delete_local_data": data}),
+    )
+    .map(|_| ())
 }
 
 fn answer(response: &Response, jsonrpc: bool) -> ApiResult<Value> {
@@ -468,6 +496,38 @@ pub fn test(t: &dyn Transport, c: &ServiceConfig) -> ApiResult<ConnState> {
     })
 }
 
+/// Something to do to one torrent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TorrentAct {
+    Verify,
+    Reannounce,
+    Top,
+    Bottom,
+}
+
+pub fn act(t: &dyn Transport, c: &ServiceConfig, act: TorrentAct, id: i64) -> ApiResult<()> {
+    let method = match act {
+        TorrentAct::Verify => "torrent-verify",
+        TorrentAct::Reannounce => "torrent-reannounce",
+        TorrentAct::Top => "queue-move-top",
+        TorrentAct::Bottom => "queue-move-bottom",
+    };
+    let args = json!({ "ids": [id] });
+    call(t, c, method, args.clone(), args).map(|_| ())
+}
+
+/// Switches Transmission's alternative speed limits ("turtle mode").
+pub fn set_alt_speed(t: &dyn Transport, c: &ServiceConfig, on: bool) -> ApiResult<()> {
+    call(
+        t,
+        c,
+        "session-set",
+        json!({ "alt-speed-enabled": on }),
+        json!({ "alt_speed_enabled": on }),
+    )
+    .map(|_| ())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -664,6 +724,29 @@ mod tests {
         assert_eq!(o.torrents[1].label, "tv");
         assert_eq!(o.torrents[1].ratio, 1.5);
         assert_eq!(state_label(o.torrents[1].status), "Seeding");
+    }
+
+    #[test]
+    fn start_stop_and_remove_use_each_dialects_spelling() {
+        for (jsonrpc, stop, del) in [
+            (false, "torrent-stop", "delete-local-data"),
+            (true, "torrent_stop", "delete_local_data"),
+        ] {
+            let (server, c) = (Server::new(jsonrpc), fresh());
+            set_running(&server, &c, Some(7), false).unwrap();
+            remove(&server, &c, 7, true).unwrap();
+            let seen = server.seen.lock().unwrap();
+            let body = |i: usize| {
+                let v = &seen[seen.len() - i].0;
+                v.get("params")
+                    .or_else(|| v.get("arguments"))
+                    .unwrap()
+                    .clone()
+            };
+            assert_eq!(seen[seen.len() - 2].0["method"], stop);
+            assert_eq!(body(2)["ids"], json!([7]));
+            assert_eq!(body(1)[del], json!(true));
+        }
     }
 
     #[test]

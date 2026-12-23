@@ -225,6 +225,28 @@ impl Jobs {
     }
 }
 
+static REFRESH_PERCENT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(100);
+
+/// How much longer (or shorter) than each screen's own interval data waits before reloading:
+/// the "Refresh rate" choice in Settings > Appearance.
+fn refresh_scale() -> f64 {
+    f64::from(REFRESH_PERCENT.load(std::sync::atomic::Ordering::Relaxed)) / 100.
+}
+
+/// Percent of the normal interval for a `Settings::refresh` key: fast 50, relaxed 200, else 100.
+pub fn refresh_percent(key: &str) -> u32 {
+    match key {
+        "fast" => 50,
+        "relaxed" => 200,
+        _ => 100,
+    }
+}
+
+/// Applies the refresh choice to every loader.
+pub fn set_refresh(key: &str) {
+    REFRESH_PERCENT.store(refresh_percent(key), std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Data loaded in the background that keeps showing the last good result while it refreshes.
 pub struct Loader<T> {
     pub data: Option<T>,
@@ -266,7 +288,8 @@ impl<T: Send + 'static> Loader<T> {
     /// change was made on the server since it was loaded.
     pub fn due(&self, jobs: &Jobs, now: f64, every: f64) -> bool {
         self.pending.is_none()
-            && (now - self.last_request >= every || jobs.epoch != self.loaded_epoch)
+            && (now - self.last_request >= every * refresh_scale()
+                || jobs.epoch != self.loaded_epoch)
     }
 
     /// Picks up a finished request. Returns true when new data arrived.

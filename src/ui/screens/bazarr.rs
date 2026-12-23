@@ -1,13 +1,53 @@
 //! Bazarr: how many subtitles are missing, which episodes and movies they belong to, the
-//! subtitle providers and Bazarr's own health issues. Read-only.
-use super::common::{not_set_up, not_set_up_key};
+//! subtitle providers and Bazarr's own health issues. Run a scheduled task now (Menu key).
+use super::common::{not_set_up, not_set_up_key, run_action};
 use crate::core::config::ServiceKind;
 use crate::domain::bazarr::{self, Media, Missing, Overview};
 use crate::graphics::renderer::{Color, Rect, Renderer, Weight};
-use crate::ui::{Action, Ctx, Hit, Key, Screen, jobs::Loader, theme::*, widgets, zone};
+use crate::ui::{
+    Action, Ctx, Hit, Key, Screen,
+    jobs::Loader,
+    menu::{Item, Menu},
+    theme::*,
+    widgets, zone,
+};
 
 const KIND: ServiceKind = ServiceKind::Bazarr;
 const ROW: f32 = 76.;
+
+/// The scheduled tasks Bazarr listed, each runnable now (one already running is left out).
+fn tasks_menu(o: &Overview) -> Menu {
+    let mut items = vec![Item::new("Let paused providers try again", "play", |ctx| {
+        run_action(ctx, KIND, "Providers reset", bazarr::reset_providers)
+    })];
+    items.extend(o.tasks.iter().filter(|t| !t.running).map(|t| {
+        let id = t.id.clone();
+        Item::new(format!("Run: {}", t.name), "refresh-outline", move |ctx| {
+            run_action(ctx, KIND, "Task started", move |tr, c| {
+                bazarr::run_task(tr, c, &id)
+            })
+        })
+    }));
+    Menu::new("Bazarr options", items)
+}
+
+/// One missing subtitle: look for it now.
+fn missing_menu(x: &Missing) -> Menu {
+    let (media, id) = (x.media, x.id);
+    let label = match media {
+        Media::Episode => "Search all missing for this series",
+        Media::Movie => "Search now",
+    };
+    Menu::new(
+        x.title.clone(),
+        vec![Item::new(label, "search-outline", move |ctx| {
+            run_action(ctx, KIND, "Subtitle search started", move |t, c| {
+                bazarr::search_missing(t, c, media, id)
+            })
+        })],
+    )
+    .subtitle(missing_sub(x))
+}
 
 pub fn load(ctx: &mut Ctx, loader: &mut Loader<Overview>, every: f64) {
     loader.poll(ctx.jobs);
@@ -26,17 +66,17 @@ pub fn status_label(o: &Overview) -> (String, Color) {
     if !o.health.is_empty() {
         (
             format!("{} health issue{}", o.health.len(), plural(o.health.len())),
-            ORANGE,
+            ORANGE(),
         )
     } else if throttled > 0 {
         (
             format!("{throttled} provider{} paused", plural(throttled)),
-            ORANGE,
+            ORANGE(),
         )
     } else if missing > 0 {
-        (format!("{missing} subtitles missing"), MUTED)
+        (format!("{missing} subtitles missing"), MUTED())
     } else {
-        ("Nothing missing".into(), ACCENT)
+        ("Nothing missing".into(), ACCENT())
     }
 }
 
@@ -87,7 +127,7 @@ fn lines(o: &Overview) -> Vec<Line> {
             },
             sub: h.issue.clone(),
             state: "Issue",
-            color: ORANGE,
+            color: ORANGE(),
         })
         .collect();
     out.extend(o.providers.iter().map(|p| Line {
@@ -102,7 +142,7 @@ fn lines(o: &Overview) -> Vec<Line> {
             "Subtitle provider".into()
         },
         state: if p.throttled() { "Paused" } else { "Working" },
-        color: if p.throttled() { ORANGE } else { ACCENT },
+        color: if p.throttled() { ORANGE() } else { ACCENT() },
     }));
     out
 }
@@ -113,6 +153,7 @@ pub struct Bazarr {
     /// 0 = missing subtitles, 1 = health and providers.
     list: usize,
     offset: [usize; 2],
+    scroll: [widgets::Scroll; 2],
 }
 
 impl Bazarr {
@@ -136,6 +177,12 @@ impl Screen for Bazarr {
         if !ctx.configured(KIND) {
             return hit.zone == zone::BUTTONS;
         }
+        let list = usize::from(hit.zone.wrapping_sub(zone::ROWS));
+        if list < 2 && hit.index < self.len(list) {
+            self.list = list;
+            self.offset[list] = hit.index;
+            return true;
+        }
         false
     }
 
@@ -149,6 +196,22 @@ impl Screen for Bazarr {
             Key::Left => self.list = 0,
             Key::Right => self.list = 1,
             Key::Back => return Action::FocusRail,
+            Key::Menu => {
+                if let Some(o) = self.data.data.as_ref() {
+                    return Action::Push(Box::new(tasks_menu(o)));
+                }
+            }
+            Key::Ok if self.list == 0 => {
+                let menu = self.data.data.as_ref().and_then(|o| {
+                    o.missing
+                        .get(self.offset[0].min(o.missing.len().saturating_sub(1)))
+                        .filter(|x| x.id > 0)
+                        .map(missing_menu)
+                });
+                if let Some(menu) = menu {
+                    return Action::Push(Box::new(menu));
+                }
+            }
             Key::Up => self.offset[self.list] = self.offset[self.list].saturating_sub(1),
             Key::Down => self.offset[self.list] = (self.offset[self.list] + 1).min(last),
             Key::PageUp => self.offset[self.list] = self.offset[self.list].saturating_sub(5),
@@ -198,7 +261,7 @@ impl Screen for Bazarr {
                 &format!("v{}", o.version),
                 SMALL,
                 Weight::Regular,
-                FAINT,
+                FAINT(),
             );
         }
         if let Some(error) = &self.data.error {
@@ -209,7 +272,7 @@ impl Screen for Bazarr {
                 error,
                 SMALL,
                 Weight::Regular,
-                RED,
+                RED(),
                 900.,
             );
         }
@@ -219,30 +282,34 @@ impl Screen for Bazarr {
             (
                 compact(o.episodes),
                 "Episodes missing",
-                if o.episodes > 0 { ORANGE } else { TEXT },
+                if o.episodes > 0 { ORANGE() } else { TEXT() },
             ),
             (
                 compact(o.movies),
                 "Movies missing",
-                if o.movies > 0 { ORANGE } else { TEXT },
+                if o.movies > 0 { ORANGE() } else { TEXT() },
             ),
             (
                 format!("{} of {}", o.providers.len() - throttled, o.providers.len()),
                 "Providers working",
-                if throttled > 0 { ORANGE } else { TEXT },
+                if throttled > 0 { ORANGE() } else { TEXT() },
             ),
             (
                 o.health.len().to_string(),
                 "Health issues",
-                if o.health.is_empty() { TEXT } else { ORANGE },
+                if o.health.is_empty() {
+                    TEXT()
+                } else {
+                    ORANGE()
+                },
             ),
-            (o.announcements.to_string(), "Announcements", MUTED),
+            (o.announcements.to_string(), "Announcements", MUTED()),
         ];
         let y = 160.;
         let w = (CONTENT.w - 4. * 20.) / 5.;
         for (i, (value, label, color)) in tiles.iter().enumerate() {
             let rect = Rect::new(CONTENT.x + i as f32 * (w + 20.), y, w, 110.);
-            r.gradient(rect, RADIUS, CARD_TOP, CARD_BOTTOM);
+            r.gradient(rect, RADIUS, CARD_TOP(), CARD_BOTTOM());
             widgets::fitted(
                 r,
                 rect.x + 26.,
@@ -260,7 +327,7 @@ impl Screen for Bazarr {
                 label,
                 SMALL,
                 Weight::Regular,
-                MUTED,
+                MUTED(),
                 w - 40.,
             );
         }
@@ -274,7 +341,7 @@ impl Screen for Bazarr {
             &note,
             SMALL,
             Weight::Regular,
-            if o.note.is_some() { ORANGE } else { MUTED },
+            if o.note.is_some() { ORANGE() } else { MUTED() },
             CONTENT.w,
         );
 
@@ -301,7 +368,7 @@ impl Bazarr {
             "Missing subtitles",
         );
         if self.list == 0 {
-            r.rounded(Rect::new(card.x, card.y, 5., 40.), 2.5, ACCENT);
+            r.rounded(Rect::new(card.x, card.y, 5., 40.), 2.5, ACCENT());
         }
         if list.is_empty() {
             widgets::text(
@@ -311,14 +378,23 @@ impl Bazarr {
                 "No subtitles missing",
                 BODY,
                 Weight::Regular,
-                MUTED,
+                MUTED(),
             );
             return;
         }
-        let fit = ((card.bottom() - body - 16.) / ROW).floor().max(1.) as usize;
-        let start = self.offset[0].min(list.len().saturating_sub(1));
-        for (n, x) in list.iter().skip(start).take(fit).enumerate() {
-            let y = body - 6. + n as f32 * ROW;
+        let focus = (self.list == 0).then_some(self.offset[0]);
+        let rows = widgets::rows(
+            r,
+            card,
+            body,
+            ROW,
+            list.len(),
+            0,
+            focus,
+            &mut self.scroll[0],
+        );
+        for (n, y) in rows {
+            let x = &list[n];
             widgets::fitted(
                 r,
                 card.x + 30.,
@@ -326,7 +402,7 @@ impl Bazarr {
                 &x.title,
                 SMALL,
                 Weight::Semibold,
-                TEXT,
+                TEXT(),
                 card.w - 60.,
             );
             widgets::fitted(
@@ -336,21 +412,11 @@ impl Bazarr {
                 &missing_sub(x),
                 19.,
                 Weight::Regular,
-                MUTED,
+                MUTED(),
                 card.w - 60.,
             );
         }
-        if list.len() > start + fit {
-            widgets::text_right(
-                r,
-                card.right() - 30.,
-                card.y + 40.,
-                &format!("+{} more", list.len() - start - fit),
-                SMALL,
-                Weight::Regular,
-                FAINT,
-            );
-        }
+        r.pop_clip();
     }
 
     fn draw_lines(&mut self, r: &mut Renderer, ctx: &Ctx, card: Rect, list: &[Line]) {
@@ -363,7 +429,7 @@ impl Bazarr {
             "Providers and health",
         );
         if self.list == 1 {
-            r.rounded(Rect::new(card.x, card.y, 5., 40.), 2.5, ACCENT);
+            r.rounded(Rect::new(card.x, card.y, 5., 40.), 2.5, ACCENT());
         }
         if list.is_empty() {
             widgets::text(
@@ -373,14 +439,23 @@ impl Bazarr {
                 "No providers set up",
                 BODY,
                 Weight::Regular,
-                MUTED,
+                MUTED(),
             );
             return;
         }
-        let fit = ((card.bottom() - body - 16.) / ROW).floor().max(1.) as usize;
-        let start = self.offset[1].min(list.len().saturating_sub(1));
-        for (n, x) in list.iter().skip(start).take(fit).enumerate() {
-            let y = body - 6. + n as f32 * ROW;
+        let focus = (self.list == 1).then_some(self.offset[1]);
+        let rows = widgets::rows(
+            r,
+            card,
+            body,
+            ROW,
+            list.len(),
+            1,
+            focus,
+            &mut self.scroll[1],
+        );
+        for (n, y) in rows {
+            let x = &list[n];
             widgets::fitted(
                 r,
                 card.x + 30.,
@@ -388,7 +463,7 @@ impl Bazarr {
                 &x.title,
                 SMALL,
                 Weight::Semibold,
-                TEXT,
+                TEXT(),
                 card.w - 200.,
             );
             widgets::text_right(
@@ -407,9 +482,10 @@ impl Bazarr {
                 &x.sub,
                 19.,
                 Weight::Regular,
-                MUTED,
+                MUTED(),
                 card.w - 60.,
             );
         }
+        r.pop_clip();
     }
 }

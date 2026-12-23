@@ -18,10 +18,10 @@ pub fn load(ctx: &mut Ctx, loader: &mut Loader<Overview>, every: f64) {
 
 fn color(status: Status) -> Color {
     match status {
-        Status::Up => ACCENT,
-        Status::Down => RED,
-        Status::Pending | Status::Maintenance => ORANGE,
-        Status::Unknown => MUTED,
+        Status::Up => ACCENT(),
+        Status::Down => RED(),
+        Status::Pending | Status::Maintenance => ORANGE(),
+        Status::Unknown => MUTED(),
     }
 }
 
@@ -30,13 +30,13 @@ pub fn status_label(o: &Overview) -> (String, Color) {
     let down = o.count(Status::Down);
     let pending = o.count(Status::Pending);
     if down > 0 {
-        (format!("{down} down"), RED)
+        (format!("{down} down"), RED())
     } else if pending > 0 {
-        (format!("{pending} pending"), ORANGE)
+        (format!("{pending} pending"), ORANGE())
     } else if o.monitors.is_empty() {
-        ("No monitors".into(), MUTED)
+        ("No monitors".into(), MUTED())
     } else {
-        (format!("All {} up", o.count(Status::Up)), ACCENT)
+        (format!("All {} up", o.count(Status::Up)), ACCENT())
     }
 }
 
@@ -48,19 +48,19 @@ fn sub(m: &Monitor) -> (String, Color) {
     if !m.target.is_empty() {
         parts.push(m.target.clone());
     }
-    let mut tone = MUTED;
+    let mut tone = MUTED();
     match (m.cert_valid, m.cert_days) {
         (Some(false), _) => {
             parts.push("certificate invalid".into());
-            tone = RED;
+            tone = RED();
         }
         (_, Some(days)) if days < 0 => {
             parts.push("certificate expired".into());
-            tone = RED;
+            tone = RED();
         }
         (_, Some(days)) if days < 14 => {
             parts.push(format!("certificate {days} d left"));
-            tone = ORANGE;
+            tone = ORANGE();
         }
         (_, Some(days)) => parts.push(format!("certificate {days} d")),
         _ => {}
@@ -72,6 +72,7 @@ fn sub(m: &Monitor) -> (String, Color) {
 pub struct UptimeKuma {
     data: Loader<Overview>,
     offset: usize,
+    scroll: widgets::Scroll,
 }
 
 impl UptimeKuma {
@@ -88,6 +89,10 @@ impl Screen for UptimeKuma {
     fn point(&mut self, hit: Hit, ctx: &mut Ctx) -> bool {
         if !ctx.configured(KIND) {
             return hit.zone == zone::BUTTONS;
+        }
+        if hit.zone == zone::ROWS && hit.index < self.len() {
+            self.offset = hit.index;
+            return true;
         }
         false
     }
@@ -148,7 +153,7 @@ impl Screen for UptimeKuma {
                 &format!("v{}", o.version.trim_start_matches('v')),
                 SMALL,
                 Weight::Regular,
-                FAINT,
+                FAINT(),
             );
         }
         if let Some(error) = &self.data.error {
@@ -159,7 +164,7 @@ impl Screen for UptimeKuma {
                 error,
                 SMALL,
                 Weight::Regular,
-                RED,
+                RED(),
                 840.,
             );
         }
@@ -172,21 +177,25 @@ impl Screen for UptimeKuma {
         };
         let down = o.count(Status::Down);
         let tiles = [
-            (o.count(Status::Up).to_string(), "Up", TEXT),
-            (down.to_string(), "Down", if down > 0 { RED } else { MUTED }),
-            (o.count(Status::Pending).to_string(), "Pending", TEXT),
+            (o.count(Status::Up).to_string(), "Up", TEXT()),
+            (
+                down.to_string(),
+                "Down",
+                if down > 0 { RED() } else { MUTED() },
+            ),
+            (o.count(Status::Pending).to_string(), "Pending", TEXT()),
             (
                 o.count(Status::Maintenance).to_string(),
                 "Maintenance",
-                TEXT,
+                TEXT(),
             ),
-            (average, "Average response", TEXT),
+            (average, "Average response", TEXT()),
         ];
         let y = 160.;
         let w = (CONTENT.w - 4. * 20.) / 5.;
         for (i, (value, label, color)) in tiles.iter().enumerate() {
             let rect = Rect::new(CONTENT.x + i as f32 * (w + 20.), y, w, 110.);
-            r.gradient(rect, RADIUS, CARD_TOP, CARD_BOTTOM);
+            r.gradient(rect, RADIUS, CARD_TOP(), CARD_BOTTOM());
             widgets::fitted(
                 r,
                 rect.x + 26.,
@@ -204,7 +213,7 @@ impl Screen for UptimeKuma {
                 label,
                 SMALL,
                 Weight::Regular,
-                MUTED,
+                MUTED(),
                 w - 40.,
             );
         }
@@ -226,14 +235,23 @@ impl Screen for UptimeKuma {
                 "No monitors yet",
                 BODY,
                 Weight::Regular,
-                MUTED,
+                MUTED(),
             );
             return;
         }
-        let fit = ((card.bottom() - body - 16.) / ROW).floor().max(1.) as usize;
-        let start = self.offset.min(o.monitors.len().saturating_sub(1));
-        for (n, m) in o.monitors.iter().skip(start).take(fit).enumerate() {
-            let y = body - 6. + n as f32 * ROW;
+        let focus = Some(self.offset);
+        let rows = widgets::rows(
+            r,
+            card,
+            body,
+            ROW,
+            o.monitors.len(),
+            0,
+            focus,
+            &mut self.scroll,
+        );
+        for (n, y) in rows {
+            let m = &o.monitors[n];
             r.rounded(
                 Rect::new(card.x + 30., y + 8., 12., 12.),
                 6.,
@@ -246,7 +264,7 @@ impl Screen for UptimeKuma {
                 &m.name,
                 SMALL,
                 Weight::Semibold,
-                TEXT,
+                TEXT(),
                 card.w - 360.,
             );
             let (line, tone) = sub(m);
@@ -277,20 +295,10 @@ impl Screen for UptimeKuma {
                     &format!("{ms} ms"),
                     19.,
                     Weight::Regular,
-                    MUTED,
+                    MUTED(),
                 );
             }
         }
-        if o.monitors.len() > start + fit {
-            widgets::text_right(
-                r,
-                card.right() - 30.,
-                card.y + 40.,
-                &format!("+{} more", o.monitors.len() - start - fit),
-                SMALL,
-                Weight::Regular,
-                FAINT,
-            );
-        }
+        r.pop_clip();
     }
 }

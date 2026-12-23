@@ -3,10 +3,132 @@ use super::common::{not_set_up, not_set_up_key};
 use crate::core::config::ServiceKind;
 use crate::domain::transmission::{self, Overview, Torrent};
 use crate::graphics::renderer::{Color, Rect, Renderer, Weight};
-use crate::ui::{Action, Ctx, Hit, Key, Screen, format, jobs::Loader, theme::*, widgets, zone};
+use crate::ui::{
+    Action, Ctx, Hit, Key, Screen, format,
+    jobs::Loader,
+    menu::{Item, Menu},
+    theme::*,
+    widgets, zone,
+};
 
 const KIND: ServiceKind = ServiceKind::Transmission;
 const ROW: f32 = 76.;
+
+/// Runs one Transmission action in the background and toasts `done` when it has finished.
+fn run(
+    ctx: &mut Ctx,
+    done: &str,
+    f: impl FnOnce(
+        &dyn crate::core::http::Transport,
+        &crate::core::config::ServiceConfig,
+    ) -> crate::domain::api::ApiResult<()>
+    + Send
+    + 'static,
+) -> Action {
+    let c = ctx.config(KIND).clone();
+    ctx.jobs.action(done, move |t| f(t, &c));
+    Action::None
+}
+
+fn options_menu(alt: bool) -> Menu {
+    Menu::new(
+        "Transmission options",
+        vec![
+            Item::new("Stop all", "pause", |ctx| {
+                run(ctx, "Stopped all torrents", |t, c| {
+                    transmission::set_running(t, c, None, false)
+                })
+            }),
+            Item::new("Start all", "play", |ctx| {
+                run(ctx, "Started all torrents", |t, c| {
+                    transmission::set_running(t, c, None, true)
+                })
+            }),
+            Item::new(
+                "Alternative speed limits",
+                "speedometer-outline",
+                move |ctx| {
+                    run(ctx, "Speed limits switched", move |t, c| {
+                        transmission::set_alt_speed(t, c, !alt)
+                    })
+                },
+            )
+            .checked(alt),
+        ],
+    )
+}
+
+/// One torrent: start or stop, and remove (always asks first).
+fn torrent_menu(t: &Torrent) -> Menu {
+    let (id, name) = (t.id, t.name.clone());
+    let mut items = Vec::new();
+    if t.status == 0 {
+        items.push(Item::new("Start", "play", move |ctx| {
+            run(ctx, "Torrent started", move |t, c| {
+                transmission::set_running(t, c, Some(id), true)
+            })
+        }));
+    } else {
+        items.push(Item::new("Stop", "pause", move |ctx| {
+            run(ctx, "Torrent stopped", move |t, c| {
+                transmission::set_running(t, c, Some(id), false)
+            })
+        }));
+    }
+    for (label, icon, done, act) in [
+        (
+            "Move to the top",
+            "arrow-up-outline",
+            "Moved to the top",
+            transmission::TorrentAct::Top,
+        ),
+        (
+            "Move to the bottom",
+            "arrow-down-outline",
+            "Moved to the bottom",
+            transmission::TorrentAct::Bottom,
+        ),
+        (
+            "Ask the trackers again",
+            "refresh-outline",
+            "Asked the trackers again",
+            transmission::TorrentAct::Reannounce,
+        ),
+        (
+            "Check the files",
+            "checkmark-circle-outline",
+            "Checking the files",
+            transmission::TorrentAct::Verify,
+        ),
+    ] {
+        items.push(Item::new(label, icon, move |ctx| {
+            run(ctx, done, move |t, c| transmission::act(t, c, act, id))
+        }));
+    }
+    for (label, data) in [
+        ("Remove, keep files", false),
+        ("Remove and delete files", true),
+    ] {
+        let n = name.clone();
+        items.push(Item::new(label, "trash-outline", move |_| {
+            let n = n.clone();
+            Action::Push(Box::new(Menu::confirm(
+                format!("Remove {n}?"),
+                label,
+                move |ctx| {
+                    run(ctx, "Torrent removed", move |t, c| {
+                        transmission::remove(t, c, id, data)
+                    })
+                },
+            )))
+        }));
+    }
+    Menu::new(t.name.clone(), items).subtitle(format!(
+        "{} · {:.0}%",
+        transmission::state_label(t.status),
+        t.progress * 100.
+    ))
+}
 
 pub fn load(ctx: &mut Ctx, loader: &mut Loader<Overview>, every: f64) {
     loader.poll(ctx.jobs);
@@ -22,15 +144,15 @@ pub fn status_label(o: &Overview) -> (String, Color) {
     if s.dl_speed > 0 {
         (
             format!("Downloading · {}", format::speed(s.dl_speed as f64)),
-            ACCENT,
+            ACCENT(),
         )
     } else if s.up_speed > 0 {
         (
             format!("Seeding · {}", format::speed(s.up_speed as f64)),
-            ACCENT,
+            ACCENT(),
         )
     } else {
-        ("Idle".into(), MUTED)
+        ("Idle".into(), MUTED())
     }
 }
 
@@ -57,6 +179,7 @@ pub struct Transmission {
     /// 0 = downloading, 1 = completed.
     list: usize,
     offset: [usize; 2],
+    scroll: [widgets::Scroll; 2],
 }
 
 fn split(o: &Overview) -> (Vec<&Torrent>, Vec<&Torrent>) {
@@ -81,6 +204,12 @@ impl Screen for Transmission {
         if !ctx.configured(KIND) {
             return hit.zone == zone::BUTTONS;
         }
+        let list = usize::from(hit.zone.wrapping_sub(zone::ROWS));
+        if list < 2 && hit.index < self.len(list) {
+            self.list = list;
+            self.offset[list] = hit.index;
+            return true;
+        }
         false
     }
 
@@ -93,6 +222,21 @@ impl Screen for Transmission {
             Key::Left => self.list = 0,
             Key::Right => self.list = 1,
             Key::Back => return Action::FocusRail,
+            Key::Menu => {
+                let alt = self.data.data.as_ref().is_some_and(|o| o.alt_speed);
+                return Action::Push(Box::new(options_menu(alt)));
+            }
+            Key::Ok => {
+                let torrent = self.data.data.as_ref().and_then(|o| {
+                    let (active, done) = split(o);
+                    let items = if self.list == 0 { active } else { done };
+                    let at = self.offset[self.list].min(items.len().saturating_sub(1));
+                    items.get(at).map(|t| (*t).clone())
+                });
+                if let Some(t) = torrent {
+                    return Action::Push(Box::new(torrent_menu(&t)));
+                }
+            }
             Key::Up => self.offset[self.list] = self.offset[self.list].saturating_sub(1),
             Key::Down => {
                 let last = self.len(self.list).saturating_sub(1);
@@ -148,7 +292,7 @@ impl Screen for Transmission {
                 &format!("v{}", o.version.trim_start_matches('v')),
                 SMALL,
                 Weight::Regular,
-                FAINT,
+                FAINT(),
             );
         }
         if let Some(error) = &self.data.error {
@@ -159,7 +303,7 @@ impl Screen for Transmission {
                 error,
                 SMALL,
                 Weight::Regular,
-                RED,
+                RED(),
                 840.,
             );
         }
@@ -168,21 +312,21 @@ impl Screen for Transmission {
         let (active, done) = split(&o);
         let problems = o.torrents.iter().filter(|x| x.problem()).count();
         let tiles = [
-            (format::speed(t.dl_speed as f64), "Download speed", TEXT),
-            (format::speed(t.up_speed as f64), "Upload speed", TEXT),
-            (active.len().to_string(), "Downloading", TEXT),
-            (done.len().to_string(), "Completed", TEXT),
+            (format::speed(t.dl_speed as f64), "Download speed", TEXT()),
+            (format::speed(t.up_speed as f64), "Upload speed", TEXT()),
+            (active.len().to_string(), "Downloading", TEXT()),
+            (done.len().to_string(), "Completed", TEXT()),
             (
                 problems.to_string(),
                 "With errors",
-                if problems > 0 { RED } else { MUTED },
+                if problems > 0 { RED() } else { MUTED() },
             ),
         ];
         let y = 160.;
         let w = (CONTENT.w - 4. * 20.) / 5.;
         for (i, (value, label, color)) in tiles.iter().enumerate() {
             let rect = Rect::new(CONTENT.x + i as f32 * (w + 20.), y, w, 110.);
-            r.gradient(rect, RADIUS, CARD_TOP, CARD_BOTTOM);
+            r.gradient(rect, RADIUS, CARD_TOP(), CARD_BOTTOM());
             widgets::fitted(
                 r,
                 rect.x + 26.,
@@ -200,7 +344,7 @@ impl Screen for Transmission {
                 label,
                 SMALL,
                 Weight::Regular,
-                MUTED,
+                MUTED(),
                 w - 40.,
             );
         }
@@ -221,7 +365,7 @@ impl Screen for Transmission {
             &notes.join(" · "),
             SMALL,
             Weight::Regular,
-            MUTED,
+            MUTED(),
             CONTENT.w,
         );
 
@@ -253,7 +397,7 @@ impl Transmission {
         };
         let body = widgets::card(r, ctx.icons, card, icon, "From Transmission", title);
         if self.list == list {
-            r.rounded(Rect::new(card.x, card.y, 5., 40.), 2.5, ACCENT);
+            r.rounded(Rect::new(card.x, card.y, 5., 40.), 2.5, ACCENT());
         }
         if items.is_empty() {
             widgets::text(
@@ -263,14 +407,23 @@ impl Transmission {
                 empty,
                 BODY,
                 Weight::Regular,
-                MUTED,
+                MUTED(),
             );
             return;
         }
-        let fit = ((card.bottom() - body - 16.) / ROW).floor().max(1.) as usize;
-        let start = self.offset[list].min(items.len().saturating_sub(1));
-        for (n, t) in items.iter().skip(start).take(fit).enumerate() {
-            let y = body - 6. + n as f32 * ROW;
+        let focus = (self.list == list).then_some(self.offset[list]);
+        let rows = widgets::rows(
+            r,
+            card,
+            body,
+            ROW,
+            items.len(),
+            list,
+            focus,
+            &mut self.scroll[list],
+        );
+        for (n, y) in rows {
+            let t = items[n];
             let side = if list == 0 { 200. } else { 60. };
             widgets::fitted(
                 r,
@@ -279,7 +432,7 @@ impl Transmission {
                 &t.name,
                 SMALL,
                 Weight::Semibold,
-                TEXT,
+                TEXT(),
                 card.w - side,
             );
             let mut sub = transmission::state_label(t.status).to_owned();
@@ -302,7 +455,7 @@ impl Transmission {
             if t.problem() {
                 sub = format!("{sub} · {}", t.error);
             }
-            let color = if t.problem() { RED } else { MUTED };
+            let color = if t.problem() { RED() } else { MUTED() };
             widgets::fitted(
                 r,
                 card.x + 30.,
@@ -321,7 +474,7 @@ impl Transmission {
                     &format!("{:.0}%", t.progress * 100.),
                     SMALL,
                     Weight::Semibold,
-                    TEXT,
+                    TEXT(),
                 );
                 widgets::text_right(
                     r,
@@ -330,13 +483,13 @@ impl Transmission {
                     &format::bytes(t.size as f64),
                     19.,
                     Weight::Regular,
-                    MUTED,
+                    MUTED(),
                 );
                 widgets::progress(
                     r,
                     Rect::new(card.x + 30., y + 58., card.w - 60., 6.),
                     t.progress as f64,
-                    ACCENT,
+                    ACCENT(),
                 );
             } else {
                 widgets::text_right(
@@ -346,20 +499,10 @@ impl Transmission {
                     &format::bytes(t.size as f64),
                     SMALL,
                     Weight::Regular,
-                    MUTED,
+                    MUTED(),
                 );
             }
         }
-        if items.len() > start + fit {
-            widgets::text_right(
-                r,
-                card.right() - 30.,
-                card.y + 40.,
-                &format!("+{} more", items.len() - start - fit),
-                SMALL,
-                Weight::Regular,
-                FAINT,
-            );
-        }
+        r.pop_clip();
     }
 }

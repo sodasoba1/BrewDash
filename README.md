@@ -6,23 +6,32 @@ It works with:
 
 | Service | What BrewDash does with it |
 | --- | --- |
-| **SABnzbd** | Download queue, history, statistics, speed limits, news servers |
-| **Radarr** | Movie library, details, searches, adding movies, queue, calendar, server details |
-| **Sonarr** | Series, seasons and episodes, searches, adding series, queue, calendar, server details |
-| **Seerr** (Overseerr, Jellyseerr) | Discovery, search, requests, approvals, issues |
-| **NZBGet** | Download speed, free space, the queue and the history (read-only) |
-| **qBittorrent** | Transfer speeds, torrents downloading and completed ones; pause, resume and remove torrents, switch the alternative speed limits |
-| **Prowlarr** | Indexers with their state and usage, and health warnings (read-only) |
-| **Tautulli** | Who is watching now, recent watch history and library sizes (read-only) |
-| **Bazarr** | Missing subtitles, subtitle providers and health issues (read-only) |
-| **Transmission** | Transfer speeds, torrents downloading and completed ones (read-only) |
-| **Deluge** | Transfer speeds, torrents downloading and completed ones (read-only) |
+| **SABnzbd** | Download queue, history, statistics, speed limits, news servers; change a category, retry or clear failed downloads |
+| **Radarr** | Movie library, details, searches, adding movies, quality profiles, queue, calendar, server details |
+| **Sonarr** | Series, seasons and episodes, searches, adding series, quality profiles, queue, calendar, server details |
+| **Seerr** (Overseerr, Jellyseerr) | Discovery, search, requests, approvals, issues; Rotten Tomatoes and IMDb scores on a title's page |
+| **NZBGet** | Download speed, free space, the queue and the history; pause, move or delete a download, download again, set a speed limit |
+| **qBittorrent** | Transfer speeds, torrents downloading and completed ones; pause, resume, remove, queue order, recheck, categories, speed limits |
+| **Prowlarr** | Indexers with their state and usage, and health warnings; test one or all, enable or disable one, send them to your apps |
+| **Tautulli** | Who is watching now, recent watch history and library sizes; stop a stream (needs Plex Pass), refresh the libraries |
+| **Bazarr** | Missing subtitles, subtitle providers and health issues; search for one title, run a task, let paused providers try again |
+| **Transmission** | Transfer speeds, torrents downloading and completed ones; start, stop, remove, queue order, verify, alternative speed limits |
+| **Deluge** | Transfer speeds, torrents downloading and completed ones; pause, resume, remove, queue order, recheck, speed limit |
 | **Uptime Kuma** | The state of every monitor, worst first, with response times and certificate expiry (read-only) |
 | **dashdot** | Live processor, memory, storage and network readings for a server (read-only) |
-| **AdGuard Home** | Today's DNS numbers, a 24 hour chart, top lists, and pausing or turning protection back on |
+| **Blocky** | Blocking status, the last day's numbers and top lists; enable blocking, pause it for a while, refresh the block lists and flush the cache |
+| **Prometheus** | Scrape targets up and down, firing alerts, and reloading the configuration when Prometheus allows it |
+| **Grafana** | Version, database state, dashboards and data sources (read-only, service account token) |
+| **Numa** | Queries, blocked and cached answers; blocking on or off, pause and resume, clear the cache |
+| **Technitium DNS Server** | The last day's DNS numbers, a 24 hour chart, top lists; pause or switch blocking, update the block lists, clear the cache |
+| **AdGuard Home** | Today's DNS numbers, a 24 hour chart, top lists; pause protection, switch safe browsing and parental control, update the lists, clear the cache |
 | **MySpeed** | Internet speed test history and averages; run a test now, pause or resume the schedule |
-| **Pi-hole** (v5 and v6) | Today's numbers, the last 24 hours, top lists, pausing blocking |
+| **Pi-hole** (v5 and v6) | Today's numbers, the last 24 hours, top lists, pausing blocking; on v6 also update the block lists and restart the DNS server |
 | **TMDB, Trakt, TVmaze, AniList** | Optional "what's new" rows on the dashboard |
+
+**Using the remote:** OK on a row opens what you can do with it, and holding OK (or the Menu key) opens the options of the whole app. The Magic Remote can point at any row. The menu on the left lists the apps you have set up and scrolls when there are more than fit; hold OK on an entry to refresh it, open its web page, test the connection or change its settings.
+
+**Appearance** (Settings > Appearance): four themes (Midnight, OLED black, High contrast, Warm), an accent colour, text size (small, normal, large), animations (on or off), a refresh rate (fast, normal, relaxed), and a screen dimmer that fades the picture after 5 to 60 idle minutes to spare OLED panels. Changes apply to every screen at once, and to the phone pages.
 
 Everything talks to your own servers over your home network. Only the optional online lists reach the internet.
 
@@ -46,7 +55,7 @@ The full guide, with screenshots of every screen, is at **<https://sodasoba1.git
 
 1. Download `app.brewdash.soda_<version>_arm.ipk` from [Releases](https://github.com/sodasoba1/BrewDash/releases).
 2. Install it with the Homebrew Channel, webOS Dev Manager or SSH ([how](https://sodasoba1.github.io/BrewDash/getting-started/)).
-3. Open BrewDash. It starts in **Settings**: fill in each service on the TV, or choose **Set up with your phone** and scan the QR code.
+3. Open BrewDash. It starts in **Settings**: fill in each service on the TV, or choose **Set up with your phone** and scan the QR code. **Phone** on the on-screen keyboard opens a page for just the app you are setting up; in a search box it opens a page to type on.
 
 ## Building
 
@@ -83,4 +92,4 @@ You may use, change and share it, including in your own projects, as long as you
 
 [`licenses/THIRD-PARTY-LICENSES.txt`](licenses/THIRD-PARTY-LICENSES.txt) has the full licence text of everything in the TV package, including every Rust crate. The app shows the same list under **Settings** → **About BrewDash** → **Open-source licences**.
 
-BrewDash is not affiliated with SABnzbd, NZBGet, qBittorrent, Transmission, Deluge, Radarr, Sonarr, Prowlarr, Bazarr, Seerr, Tautulli, Uptime Kuma, dashdot, MySpeed, AdGuard Home, Pi-hole, TMDB, Trakt, TVmaze, AniList or LG. All names and trademarks belong to their owners and are used only to say which apps BrewDash connects to.
+BrewDash is not affiliated with SABnzbd, NZBGet, qBittorrent, Transmission, Deluge, Radarr, Sonarr, Prowlarr, Bazarr, Seerr, Tautulli, Uptime Kuma, dashdot, MySpeed, AdGuard Home, Technitium DNS Server, Blocky, Prometheus, Grafana, Numa, Pi-hole, TMDB, Trakt, TVmaze, AniList or LG. All names and trademarks belong to their owners and are used only to say which apps BrewDash connects to.

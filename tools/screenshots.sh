@@ -19,11 +19,14 @@ export BREWDASH_ANILIST_URL=http://127.0.0.1:7979/anilist
 shot() {
   name=$1
   keys=$2
+  # SHOTS="about appearance" renders only those (default: all).
+  case " ${SHOTS:-$name} " in *" $name "*) ;; *) return 0 ;; esac
   cp "${TMPDIR:-/tmp}/brewdash-mock-settings.json" "$BREWDASH_SETTINGS"
   xvfb-run -a -s '-screen 0 1920x1080x24' "$BIN" --assets "$ROOT/assets" --frames "${3:-260}" --keys "$keys" --screenshot "$OUT/$name.png" > /dev/null 2>&1 || echo "failed: $name"
 }
 shot dashboard ""
 shot dashboard-scrolled "down,down,down,down"
+shot dashboard-dns "down,down,down,down,down" 300
 shot dashboard-card-menu "down,down,menu" 400
 shot sabnzbd "back,down,down,ok,down"
 shot sabnzbd-stats "back,down,down,ok,right,right"
@@ -32,25 +35,31 @@ shot radarr-settings "back,down,down,down,ok,menu"
 shot sonarr-settings "back,down,down,down,down,ok,menu"
 shot radarr "back,down,down,down,ok,down"
 shot radarr-detail "back,down,down,down,ok,down,ok"
+shot radarr-quality "back,down,down,down,ok,down,ok,right,right,right,ok" 460
 shot radarr-queue "back,down,down,down,ok,right,down"
 shot radarr-releases "back,down,down,down,ok,down,ok,right,ok" 420
 shot sonarr "back,down,down,down,down,ok,down"
 shot sonarr-series "back,down,down,down,down,ok,down,ok,down"
 shot sonarr-season "back,down,down,down,down,ok,down,ok,down,ok,ok"
 shot seerr "back,down,down,down,down,down,ok,down"
+shot seerr-detail "back,down,down,down,down,down,ok,down,ok"
 shot seerr-requests "back,down,down,down,down,down,ok,right,down"
 shot seerr-season-picker "back,down,down,down,down,down,ok,down,right,ok,ok"
-shot settings "back,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,ok" 520
-shot settings-service "back,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,ok,ok,down,down,down,down,down" 810
-shot about "back,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,ok,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,right,ok" 1210
-shot licences "back,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,ok,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,right,ok,ok" 1235
-shot licence-text "back,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,ok,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,right,ok,ok,down,down,down,down,down,down,ok" 1410
+shot settings "back,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,ok" 800
+shot settings-service "back,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,ok,ok,down,down,down,down,down" 1020
+shot about "back,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,ok,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,right,right,ok" 1330
+shot appearance "back,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,ok,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,right,ok,right,down,right" 1330
+shot licences "back,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,ok,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,right,right,ok,ok" 1375
+shot licence-text "back,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,ok,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,right,right,ok,ok,down,down,down,down,down,down,ok" 1550
 shot keyboard "back,down,down,down,down,down,ok,right,right,right,ok"
 shot rail "back"
+shot rail-menu "back,down,down,down,menu"
 shot search "ok,ok,down,down,down,right,right,right,right,ok" 520
 shot calendar "back,down,ok"
 shot pihole "back,down,down,down,down,down,down,ok"
 shot nzbget "back,down,down,down,down,down,down,down,ok"
+shot nzbget-options "back,down,down,down,down,down,down,down,ok,menu"
+shot nzbget-menu "back,down,down,down,down,down,down,down,ok,ok"
 shot qbittorrent "back,down,down,down,down,down,down,down,down,ok"
 shot qbittorrent-menu "back,down,down,down,down,down,down,down,down,ok,ok"
 shot qbittorrent-options "back,down,down,down,down,down,down,down,down,ok,menu"
@@ -62,17 +71,25 @@ shot uptimekuma "back,down,down,down,down,down,down,down,down,down,down,down,dow
 shot dashdot "back,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,ok" 600
 shot myspeed "back,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,ok" 420
 shot adguard "back,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,ok" 520
+shot adguard-options "back,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,ok,menu" 560
+shot technitium "back,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,ok" 520
+shot blocky "back,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,ok" 620
+shot prometheus "back,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,ok" 520
+shot grafana "back,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,ok" 520
+shot numa "back,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,ok" 520
 shot transmission "back,down,down,down,down,down,down,down,down,down,down,down,down,ok" 400
-shot more-services "back,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,ok,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,ok,down,down,down" 1185
-shot sites "back,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,ok" 520
+shot transmission-options "back,down,down,down,down,down,down,down,down,down,down,down,down,ok,menu" 400
+shot more-services "back,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,ok,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,ok,down,down,down" 1340
+shot sites "back,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,ok" 800
 shot dashboard-rows "down,down,down,down,down,down,down,down" 400
+shot dashboard-apps "down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down" 1150
 shot radarr-jump "back,down,down,down,ok,down,right,right,right,right,right,right,right,down,down,down" 520
 shot sonarr-jump "back,down,down,down,down,ok,down,right,right,right,right,right,right,right,down,down" 520
 shot radarr-system "back,down,down,down,ok,right,right,right,right,right"
-shot online-lists "back,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,ok,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,ok" 1085
-shot online-lists-buttons "back,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,ok,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,ok,down,down,down,right" 1185
-shot online-lists-country "back,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,ok,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,ok,down,down,ok" 1160
+shot online-lists "back,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,ok,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,ok" 1240
+shot online-lists-buttons "back,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,ok,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,ok,down,down,down,down,right" 1360
+shot online-lists-country "back,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,ok,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,ok,down,down,ok" 1310
 shot sabnzbd-servers "back,down,down,ok,right,right,down"
-shot radarr-history "back,down,down,down,ok,down,ok,right,right,right,ok"
-shot dashboard-add-movie "down,down,down,down,down,down,down,down,ok" 520
-shot dashboard-add-series "down,down,down,down,down,down,down,down,down,ok" 520
+shot radarr-history "back,down,down,down,ok,down,ok,right,right,right,right,ok" 300
+shot dashboard-add-movie "down,down,down,down,down,down,down,down,down,down,down,down,down,ok" 760
+shot dashboard-add-series "down,down,down,down,down,down,down,down,down,down,down,down,down,down,right,right,ok" 780

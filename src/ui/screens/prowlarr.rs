@@ -1,12 +1,62 @@
-//! Prowlarr: the indexers with their state and usage, and the app's health warnings. Read-only.
-use super::common::{not_set_up, not_set_up_key};
+//! Prowlarr: the indexers with their state and usage, and the app's health warnings. Test all indexers (Menu key) and switch
+//! one on or off (OK).
+use super::common::{not_set_up, not_set_up_key, run_action};
 use crate::core::config::ServiceKind;
 use crate::domain::prowlarr::{self, Health, Indexer, IndexerState, Overview};
 use crate::graphics::renderer::{Color, Rect, Renderer, Weight};
-use crate::ui::{Action, Ctx, Hit, Key, Screen, format, jobs::Loader, theme::*, widgets, zone};
+use crate::ui::{
+    Action, Ctx, Hit, Key, Screen, format,
+    jobs::Loader,
+    menu::{Item, Menu},
+    theme::*,
+    widgets, zone,
+};
 
 const KIND: ServiceKind = ServiceKind::Prowlarr;
 const ROW: f32 = 76.;
+
+fn options_menu() -> Menu {
+    Menu::new(
+        "Prowlarr options",
+        vec![
+            Item::new("Test all indexers", "checkmark-circle-outline", |ctx| {
+                run_action(ctx, KIND, "Indexers tested", |t, c| {
+                    prowlarr::test_all(t, c)
+                })
+            }),
+            Item::new("Send indexers to the apps", "refresh-outline", |ctx| {
+                run_action(ctx, KIND, "Sending the indexers", prowlarr::sync_apps)
+            }),
+        ],
+    )
+}
+
+/// One indexer: switch it on or off.
+fn indexer_menu(x: &Indexer) -> Menu {
+    let (id, enable) = (x.id, x.state == IndexerState::Disabled);
+    let item = Item::new(
+        if enable { "Enable" } else { "Disable" },
+        if enable { "play" } else { "pause" },
+        move |ctx| {
+            run_action(
+                ctx,
+                KIND,
+                if enable {
+                    "Indexer enabled"
+                } else {
+                    "Indexer disabled"
+                },
+                move |t, c| prowlarr::set_enabled(t, c, id, enable),
+            )
+        },
+    );
+    let test = Item::new("Test", "checkmark-circle-outline", move |ctx| {
+        run_action(ctx, KIND, "The indexer works", move |t, c| {
+            prowlarr::test_one(t, c, id)
+        })
+    });
+    Menu::new(x.name.clone(), vec![test, item]).subtitle(state_label(x.state))
+}
 
 pub fn load(ctx: &mut Ctx, loader: &mut Loader<Overview>, every: f64) {
     loader.poll(ctx.jobs);
@@ -27,16 +77,16 @@ pub fn status_label(o: &Overview) -> (String, Color) {
                 "{blocked} indexer{} blocked",
                 if blocked == 1 { "" } else { "s" }
             ),
-            ORANGE,
+            ORANGE(),
         )
     } else if o.health.iter().any(|h| h.level == "error") {
-        ("Health errors".into(), RED)
+        ("Health errors".into(), RED())
     } else if !o.health.is_empty() {
-        ("Health warnings".into(), ORANGE)
+        ("Health warnings".into(), ORANGE())
     } else if o.indexers.is_empty() {
-        ("No indexers".into(), MUTED)
+        ("No indexers".into(), MUTED())
     } else {
-        ("All indexers healthy".into(), ACCENT)
+        ("All indexers healthy".into(), ACCENT())
     }
 }
 
@@ -52,9 +102,9 @@ fn compact(n: i64) -> String {
 
 fn state_color(state: IndexerState) -> Color {
     match state {
-        IndexerState::Ok => ACCENT,
-        IndexerState::Blocked => ORANGE,
-        IndexerState::Disabled => MUTED,
+        IndexerState::Ok => ACCENT(),
+        IndexerState::Blocked => ORANGE(),
+        IndexerState::Disabled => MUTED(),
     }
 }
 
@@ -93,7 +143,7 @@ fn indexer_sub(x: &Indexer) -> String {
 }
 
 fn health_color(h: &Health) -> Color {
-    if h.level == "error" { RED } else { ORANGE }
+    if h.level == "error" { RED() } else { ORANGE() }
 }
 
 #[derive(Default)]
@@ -102,6 +152,7 @@ pub struct Prowlarr {
     /// 0 = indexers, 1 = health.
     list: usize,
     offset: [usize; 2],
+    scroll: [widgets::Scroll; 2],
 }
 
 impl Prowlarr {
@@ -125,6 +176,12 @@ impl Screen for Prowlarr {
         if !ctx.configured(KIND) {
             return hit.zone == zone::BUTTONS;
         }
+        let list = usize::from(hit.zone.wrapping_sub(zone::ROWS));
+        if list < 2 && hit.index < self.len(list) {
+            self.list = list;
+            self.offset[list] = hit.index;
+            return true;
+        }
         false
     }
 
@@ -138,6 +195,17 @@ impl Screen for Prowlarr {
             Key::Left => self.list = 0,
             Key::Right => self.list = 1,
             Key::Back => return Action::FocusRail,
+            Key::Menu => return Action::Push(Box::new(options_menu())),
+            Key::Ok if self.list == 0 => {
+                let picked = self.data.data.as_ref().and_then(|o| {
+                    o.indexers
+                        .get(self.offset[0].min(o.indexers.len().saturating_sub(1)))
+                        .cloned()
+                });
+                if let Some(x) = picked {
+                    return Action::Push(Box::new(indexer_menu(&x)));
+                }
+            }
             Key::Up => self.offset[self.list] = self.offset[self.list].saturating_sub(1),
             Key::Down => self.offset[self.list] = (self.offset[self.list] + 1).min(last),
             Key::PageUp => self.offset[self.list] = self.offset[self.list].saturating_sub(5),
@@ -187,7 +255,7 @@ impl Screen for Prowlarr {
                 &format!("v{}", o.version),
                 SMALL,
                 Weight::Regular,
-                FAINT,
+                FAINT(),
             );
         }
         if let Some(error) = &self.data.error {
@@ -198,7 +266,7 @@ impl Screen for Prowlarr {
                 error,
                 SMALL,
                 Weight::Regular,
-                RED,
+                RED(),
                 900.,
             );
         }
@@ -208,14 +276,18 @@ impl Screen for Prowlarr {
         let average = o.average_ms();
         let blocked = o.count(IndexerState::Blocked);
         let tiles = [
-            (format!("{on} of {}", o.indexers.len()), "Indexers on", TEXT),
+            (
+                format!("{on} of {}", o.indexers.len()),
+                "Indexers on",
+                TEXT(),
+            ),
             (
                 blocked.to_string(),
                 "Blocked",
-                if blocked > 0 { ORANGE } else { TEXT },
+                if blocked > 0 { ORANGE() } else { TEXT() },
             ),
-            (compact(total.queries), "Searches", TEXT),
-            (compact(total.grabs), "Grabs", TEXT),
+            (compact(total.queries), "Searches", TEXT()),
+            (compact(total.grabs), "Grabs", TEXT()),
             (
                 if average > 0 {
                     format!("{average} ms")
@@ -223,14 +295,14 @@ impl Screen for Prowlarr {
                     "–".into()
                 },
                 "Average response",
-                MUTED,
+                MUTED(),
             ),
         ];
         let y = 160.;
         let w = (CONTENT.w - 4. * 20.) / 5.;
         for (i, (value, label, color)) in tiles.iter().enumerate() {
             let rect = Rect::new(CONTENT.x + i as f32 * (w + 20.), y, w, 110.);
-            r.gradient(rect, RADIUS, CARD_TOP, CARD_BOTTOM);
+            r.gradient(rect, RADIUS, CARD_TOP(), CARD_BOTTOM());
             widgets::fitted(
                 r,
                 rect.x + 26.,
@@ -248,7 +320,7 @@ impl Screen for Prowlarr {
                 label,
                 SMALL,
                 Weight::Regular,
-                MUTED,
+                MUTED(),
                 w - 40.,
             );
         }
@@ -263,7 +335,7 @@ impl Screen for Prowlarr {
             &note,
             SMALL,
             Weight::Regular,
-            if o.note.is_some() { ORANGE } else { MUTED },
+            if o.note.is_some() { ORANGE() } else { MUTED() },
             CONTENT.w,
         );
 
@@ -290,7 +362,7 @@ impl Prowlarr {
             "Indexers",
         );
         if self.list == 0 {
-            r.rounded(Rect::new(card.x, card.y, 5., 40.), 2.5, ACCENT);
+            r.rounded(Rect::new(card.x, card.y, 5., 40.), 2.5, ACCENT());
         }
         if list.is_empty() {
             widgets::text(
@@ -300,14 +372,23 @@ impl Prowlarr {
                 "No indexers added yet",
                 BODY,
                 Weight::Regular,
-                MUTED,
+                MUTED(),
             );
             return;
         }
-        let fit = ((card.bottom() - body - 16.) / ROW).floor().max(1.) as usize;
-        let start = self.offset[0].min(list.len().saturating_sub(1));
-        for (n, x) in list.iter().skip(start).take(fit).enumerate() {
-            let y = body - 6. + n as f32 * ROW;
+        let focus = (self.list == 0).then_some(self.offset[0]);
+        let rows = widgets::rows(
+            r,
+            card,
+            body,
+            ROW,
+            list.len(),
+            0,
+            focus,
+            &mut self.scroll[0],
+        );
+        for (n, y) in rows {
+            let x = &list[n];
             widgets::fitted(
                 r,
                 card.x + 30.,
@@ -315,7 +396,7 @@ impl Prowlarr {
                 &x.name,
                 SMALL,
                 Weight::Semibold,
-                TEXT,
+                TEXT(),
                 card.w - 200.,
             );
             widgets::text_right(
@@ -334,21 +415,11 @@ impl Prowlarr {
                 &indexer_sub(x),
                 19.,
                 Weight::Regular,
-                MUTED,
+                MUTED(),
                 card.w - 60.,
             );
         }
-        if list.len() > start + fit {
-            widgets::text_right(
-                r,
-                card.right() - 30.,
-                card.y + 40.,
-                &format!("+{} more", list.len() - start - fit),
-                SMALL,
-                Weight::Regular,
-                FAINT,
-            );
-        }
+        r.pop_clip();
     }
 
     fn draw_health(&mut self, r: &mut Renderer, ctx: &Ctx, card: Rect, health: &[Health]) {
@@ -361,7 +432,7 @@ impl Prowlarr {
             "Health",
         );
         if self.list == 1 {
-            r.rounded(Rect::new(card.x, card.y, 5., 40.), 2.5, ACCENT);
+            r.rounded(Rect::new(card.x, card.y, 5., 40.), 2.5, ACCENT());
         }
         if health.is_empty() {
             widgets::text(
@@ -371,14 +442,23 @@ impl Prowlarr {
                 "No warnings",
                 BODY,
                 Weight::Regular,
-                MUTED,
+                MUTED(),
             );
             return;
         }
-        let fit = ((card.bottom() - body - 16.) / ROW).floor().max(1.) as usize;
-        let start = self.offset[1].min(health.len().saturating_sub(1));
-        for (n, h) in health.iter().skip(start).take(fit).enumerate() {
-            let y = body - 6. + n as f32 * ROW;
+        let focus = (self.list == 1).then_some(self.offset[1]);
+        let rows = widgets::rows(
+            r,
+            card,
+            body,
+            ROW,
+            health.len(),
+            1,
+            focus,
+            &mut self.scroll[1],
+        );
+        for (n, y) in rows {
+            let h = &health[n];
             let title = if h.source.is_empty() {
                 "Prowlarr"
             } else {
@@ -391,7 +471,7 @@ impl Prowlarr {
                 title,
                 SMALL,
                 Weight::Semibold,
-                TEXT,
+                TEXT(),
                 card.w - 60.,
             );
             widgets::fitted(
@@ -405,5 +485,6 @@ impl Prowlarr {
                 card.w - 60.,
             );
         }
+        r.pop_clip();
     }
 }

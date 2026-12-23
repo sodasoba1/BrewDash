@@ -21,6 +21,11 @@ pub enum ServiceKind {
     Dashdot,
     Myspeed,
     Adguard,
+    Technitium,
+    Blocky,
+    Prometheus,
+    Grafana,
+    Numa,
 }
 
 /// How an app is signed in to.
@@ -34,7 +39,7 @@ pub enum AuthKind {
 
 impl ServiceKind {
     /// Build order and display order.
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 21] = [
         Self::Sabnzbd,
         Self::Radarr,
         Self::Sonarr,
@@ -51,6 +56,11 @@ impl ServiceKind {
         Self::Dashdot,
         Self::Myspeed,
         Self::Adguard,
+        Self::Technitium,
+        Self::Blocky,
+        Self::Prometheus,
+        Self::Grafana,
+        Self::Numa,
     ];
 
     /// The services listed directly in Settings.
@@ -64,7 +74,7 @@ impl ServiceKind {
 
     /// Further apps, listed under "More services" in Settings and shown in the rail only once
     /// enabled.
-    pub const MORE: [Self; 11] = [
+    pub const MORE: [Self; 16] = [
         Self::Nzbget,
         Self::Qbittorrent,
         Self::Prowlarr,
@@ -76,6 +86,11 @@ impl ServiceKind {
         Self::Dashdot,
         Self::Myspeed,
         Self::Adguard,
+        Self::Technitium,
+        Self::Blocky,
+        Self::Prometheus,
+        Self::Grafana,
+        Self::Numa,
     ];
 
     pub fn is_more(self) -> bool {
@@ -89,7 +104,10 @@ impl ServiceKind {
             | Self::Transmission
             | Self::Deluge
             | Self::Dashdot
-            | Self::Adguard => AuthKind::Login,
+            | Self::Adguard
+            | Self::Blocky
+            | Self::Prometheus
+            | Self::Numa => AuthKind::Login,
             _ => AuthKind::Key,
         }
     }
@@ -107,6 +125,9 @@ impl ServiceKind {
                 | Self::Qbittorrent
                 | Self::Nzbget
                 | Self::Adguard
+                | Self::Blocky
+                | Self::Prometheus
+                | Self::Numa
         )
     }
 
@@ -135,6 +156,11 @@ impl ServiceKind {
             Self::Dashdot => "dashdot",
             Self::Myspeed => "MySpeed",
             Self::Adguard => "AdGuard Home",
+            Self::Technitium => "Technitium DNS",
+            Self::Blocky => "Blocky",
+            Self::Prometheus => "Prometheus",
+            Self::Grafana => "Grafana",
+            Self::Numa => "Numa",
         }
     }
 
@@ -156,6 +182,11 @@ impl ServiceKind {
             Self::Dashdot => "dashdot",
             Self::Myspeed => "myspeed",
             Self::Adguard => "adguard",
+            Self::Technitium => "technitium",
+            Self::Blocky => "blocky",
+            Self::Prometheus => "prometheus",
+            Self::Grafana => "grafana",
+            Self::Numa => "numa",
         }
     }
 
@@ -186,6 +217,11 @@ impl ServiceKind {
             Self::Dashdot => 3001,
             Self::Myspeed => 5216,
             Self::Adguard => 3000,
+            Self::Technitium => 5380,
+            Self::Blocky => 4000,
+            Self::Prometheus => 9090,
+            Self::Grafana => 3000,
+            Self::Numa => 5380,
         }
     }
 
@@ -207,6 +243,11 @@ impl ServiceKind {
             Self::Dashdot => "Server stats",
             Self::Myspeed => "Internet speed",
             Self::Adguard => "DNS filtering",
+            Self::Technitium => "DNS server",
+            Self::Blocky => "DNS blocker",
+            Self::Prometheus => "Metrics",
+            Self::Grafana => "Dashboards",
+            Self::Numa => "DNS resolver",
         }
     }
 }
@@ -399,6 +440,11 @@ pub struct Settings {
     pub dashdot: ServiceConfig,
     pub myspeed: ServiceConfig,
     pub adguard: ServiceConfig,
+    pub technitium: ServiceConfig,
+    pub blocky: ServiceConfig,
+    pub prometheus: ServiceConfig,
+    pub grafana: ServiceConfig,
+    pub numa: ServiceConfig,
     /// The user's own local web pages, opened in the TV's browser.
     pub sites: Vec<Site>,
     /// TMDB API key (v3) or read access token (v4), for trending and upcoming lists.
@@ -419,6 +465,18 @@ pub struct Settings {
     /// My sites (own pages opened in the TV's browser) is off until switched on under
     /// Settings → More services.
     pub sites_enabled: bool,
+    /// Colour theme (`ui::theme::Theme` key); empty or unknown means Midnight.
+    pub theme: String,
+    /// Accent colour (`ui::theme::Accent` key); empty or unknown means the theme's own.
+    pub accent: String,
+    /// Minutes without input before the screen dims, to spare OLED panels (0: never).
+    pub dim_after_min: u32,
+    /// How often screens reload: "fast", "normal" or "relaxed"; empty means normal.
+    pub refresh: String,
+    /// "small", "normal" or "large"; empty means normal.
+    pub text_size: String,
+    /// No slides, fades or gliding focus: calmer, and less work for an older TV.
+    pub reduce_motion: bool,
 }
 
 impl std::fmt::Debug for Settings {
@@ -441,6 +499,11 @@ impl std::fmt::Debug for Settings {
             .field("dashdot", &self.dashdot)
             .field("myspeed", &self.myspeed)
             .field("adguard", &self.adguard)
+            .field("technitium", &self.technitium)
+            .field("blocky", &self.blocky)
+            .field("prometheus", &self.prometheus)
+            .field("grafana", &self.grafana)
+            .field("numa", &self.numa)
             .field("sites", &self.sites)
             .field("tmdb_key", &redacted(&self.tmdb_key))
             .field("trakt_client_id", &redacted(&self.trakt_client_id))
@@ -450,6 +513,12 @@ impl std::fmt::Debug for Settings {
             .field("dashboard_hidden", &self.dashboard_hidden)
             .field("dashboard_half", &self.dashboard_half)
             .field("sites_enabled", &self.sites_enabled)
+            .field("theme", &self.theme)
+            .field("accent", &self.accent)
+            .field("dim_after_min", &self.dim_after_min)
+            .field("refresh", &self.refresh)
+            .field("text_size", &self.text_size)
+            .field("reduce_motion", &self.reduce_motion)
             .finish()
     }
 }
@@ -517,6 +586,11 @@ impl Settings {
             ServiceKind::Dashdot => &self.dashdot,
             ServiceKind::Myspeed => &self.myspeed,
             ServiceKind::Adguard => &self.adguard,
+            ServiceKind::Technitium => &self.technitium,
+            ServiceKind::Blocky => &self.blocky,
+            ServiceKind::Prometheus => &self.prometheus,
+            ServiceKind::Grafana => &self.grafana,
+            ServiceKind::Numa => &self.numa,
         }
     }
 
@@ -553,6 +627,11 @@ impl Settings {
             ServiceKind::Dashdot => &mut self.dashdot,
             ServiceKind::Myspeed => &mut self.myspeed,
             ServiceKind::Adguard => &mut self.adguard,
+            ServiceKind::Technitium => &mut self.technitium,
+            ServiceKind::Blocky => &mut self.blocky,
+            ServiceKind::Prometheus => &mut self.prometheus,
+            ServiceKind::Grafana => &mut self.grafana,
+            ServiceKind::Numa => &mut self.numa,
         }
     }
 }
@@ -824,6 +903,13 @@ mod tests {
         }
         assert_eq!(normalize_base_url("/a/../b"), None);
         assert_eq!(normalize_base_url("/"), Some(String::new()));
+    }
+
+    #[test]
+    fn settings_of_an_app_that_was_taken_out_are_skipped() {
+        let saved = r#"{"radarr":{"host":"nas.local"},"oldapp":{"host":"nas.local","port":1234},"dashboard_order":["svc-oldapp"]}"#;
+        let settings: Settings = serde_json::from_str(saved).unwrap();
+        assert_eq!(settings.radarr.host, "nas.local");
     }
 
     #[test]

@@ -13,7 +13,7 @@ pub mod screens;
 pub mod theme;
 pub mod widgets;
 
-use crate::core::config::{ServiceKind, Settings};
+use crate::core::config::{ServiceConfig, ServiceKind, Settings};
 use crate::domain::connection::ConnState;
 use crate::graphics::renderer::Renderer;
 use images::Images;
@@ -50,9 +50,11 @@ pub enum Action {
     Go(app::Section),
     /// Start the phone companion page (settings and typing).
     StartPhone,
-    /// Start the keyboard's typing-only phone page.
-    StartTyping,
-    /// Stop the typing-only phone page (the keyboard closed).
+    /// Start the keyboard's typing-only phone page. The text says what is being typed.
+    StartTyping(String),
+    /// Start a phone page with one app's settings, filled in with what is on screen now.
+    StartForm(ServiceKind, Box<ServiceConfig>),
+    /// Stop the keyboard's phone page (the keyboard closed).
     StopTyping,
     /// Re-run the connection test for a service.
     Test(ServiceKind),
@@ -97,6 +99,8 @@ pub trait Screen {
     fn typed(&mut self, _text: &str, _ctx: &mut Ctx) -> Action {
         Action::None
     }
+    /// An app's settings were saved from the phone: an open edit screen takes them over.
+    fn configured(&mut self, _kind: ServiceKind, _config: &ServiceConfig) {}
     /// The pointer is over `hit`: move focus there. Returns false if the screen ignores it.
     fn point(&mut self, _hit: Hit, _ctx: &mut Ctx) -> bool {
         false

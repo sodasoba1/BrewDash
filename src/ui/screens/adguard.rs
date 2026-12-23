@@ -1,11 +1,17 @@
 //! AdGuard Home: today's numbers, the query history, top lists and pausing protection.
-use super::common::{not_set_up, not_set_up_key};
+use super::common::{not_set_up, not_set_up_key, run_action};
 use super::radarr::action_row;
 use super::stats;
 use crate::core::config::ServiceKind;
-use crate::domain::adguard::{self, Overview};
+use crate::domain::adguard::{self, Guard, Overview};
 use crate::graphics::renderer::{Color, Rect, Renderer};
-use crate::ui::{Action, Ctx, Hit, Key, Screen, format, jobs::Loader, theme::*, widgets, zone};
+use crate::ui::{
+    Action, Ctx, Hit, Key, Screen, format,
+    jobs::Loader,
+    menu::{Item, Menu},
+    theme::*,
+    widgets, zone,
+};
 
 const KIND: ServiceKind = ServiceKind::Adguard;
 
@@ -16,6 +22,42 @@ const CHOICES: [(&str, Option<u32>); 4] = [
     ("Pause 1 hour", Some(3600)),
     ("Turn off", None),
 ];
+
+/// Hold OK: AdGuard's other switches and its upkeep.
+fn options_menu(o: &Overview) -> Menu {
+    let mut items = Vec::new();
+    for (label, guard, on) in [
+        (
+            "Block malware and phishing",
+            Guard::SafeBrowsing,
+            o.safe_browsing,
+        ),
+        ("Block adult sites", Guard::Parental, o.parental),
+    ] {
+        if let Some(on) = on {
+            items.push(
+                Item::new(label, "shield-checkmark-outline", move |ctx| {
+                    run_action(ctx, KIND, "Filter switched", move |t, c| {
+                        adguard::set_guard(t, c, guard, !on)
+                    })
+                })
+                .checked(on),
+            );
+        }
+    }
+    items.push(Item::new("Update block lists", "refresh-outline", |ctx| {
+        run_action(
+            ctx,
+            KIND,
+            "Updating the block lists",
+            adguard::refresh_lists,
+        )
+    }));
+    items.push(Item::new("Clear the DNS cache", "trash-outline", |ctx| {
+        run_action(ctx, KIND, "Cache cleared", adguard::clear_cache)
+    }));
+    Menu::new("AdGuard Home options", items)
+}
 
 pub fn set_protection(ctx: &mut Ctx, enable: bool, seconds: Option<u32>) {
     let c = ctx.config(KIND).clone();
@@ -32,12 +74,12 @@ pub fn set_protection(ctx: &mut Ctx, enable: bool, seconds: Option<u32>) {
 /// "Protection on", "Paused · 4 min left" or "Protection off".
 pub fn status_label(o: &Overview) -> (String, Color) {
     match (o.summary.enabled, o.summary.resume_in) {
-        (true, _) => ("Protection on".into(), ACCENT),
+        (true, _) => ("Protection on".into(), ACCENT()),
         (false, Some(ms)) => (
             format!("Paused · {} min left", (ms as f64 / 60_000.).ceil() as i64),
-            ORANGE,
+            ORANGE(),
         ),
-        (false, None) => ("Protection off".into(), RED),
+        (false, None) => ("Protection off".into(), RED()),
     }
 }
 
@@ -102,6 +144,11 @@ impl Screen for Adguard {
             Key::Left => self.button -= 1,
             Key::Right => self.button = (self.button + 1).min(buttons.len() - 1),
             Key::Back => return Action::FocusRail,
+            Key::Menu => {
+                if let Some(o) = self.data.data.as_ref() {
+                    return Action::Push(Box::new(options_menu(o)));
+                }
+            }
             Key::Ok => {
                 let paused = buttons.len() > CHOICES.len();
                 if paused && self.button == 0 {
@@ -146,7 +193,7 @@ impl Screen for Adguard {
                 error,
                 SMALL,
                 crate::graphics::renderer::Weight::Regular,
-                RED,
+                RED(),
                 800.,
             );
         }
@@ -156,10 +203,14 @@ impl Screen for Adguard {
             r,
             160.,
             &[
-                (s.queries.to_string(), "DNS queries", TEXT),
-                (s.blocked.to_string(), "Blocked by filters", RED),
-                (format!("{:.1}%", s.percent), "Blocked share", ORANGE),
-                (format!("{:.0} ms", s.avg_ms), "Average response time", TEXT),
+                (s.queries.to_string(), "DNS queries", TEXT()),
+                (s.blocked.to_string(), "Blocked by filters", RED()),
+                (format!("{:.1}%", s.percent), "Blocked share", ORANGE()),
+                (
+                    format!("{:.0} ms", s.avg_ms),
+                    "Average response time",
+                    TEXT(),
+                ),
             ],
         );
         let buttons = self.buttons();
@@ -187,7 +238,7 @@ impl Screen for Adguard {
             "all queries",
             SMALL,
             weight,
-            BLUE,
+            BLUE(),
         );
         widgets::text_right(
             r,
@@ -196,7 +247,7 @@ impl Screen for Adguard {
             "blocked",
             SMALL,
             weight,
-            RED,
+            RED(),
         );
         let n = o.history.len();
         let hour_now = format::now().hour() as i64;
@@ -212,7 +263,7 @@ impl Screen for Adguard {
                 card.bottom() - body - 40.,
             ),
             &data,
-            (BLUE.alpha(0.55), RED),
+            (BLUE().alpha(0.55), RED()),
             grow,
             |i| {
                 if hourly && i % 4 == 0 {

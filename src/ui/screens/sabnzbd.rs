@@ -94,8 +94,34 @@ pub fn options_menu(ctx: &Ctx, paused: bool, limit: f64) -> Menu {
             },
         )))
     }));
+    items.push(Item::new(
+        "Retry everything that failed",
+        "refresh-outline",
+        |ctx| run(ctx, Sab::RetryAll),
+    ));
+    for (label, which) in [
+        ("Clear failed from the history", "failed"),
+        ("Clear completed from the history", "completed"),
+    ] {
+        items.push(Item::new(label, "trash-outline", move |_| {
+            Action::Push(Box::new(Menu::confirm(
+                format!("{label}?"),
+                "Clear",
+                move |ctx| run(ctx, Sab::ClearHistory(which)),
+            )))
+        }));
+    }
     let _ = ctx;
     Menu::new("SABnzbd options", items)
+}
+
+/// SABnzbd calls its default category "*".
+fn category_name(name: &str) -> &str {
+    if name.is_empty() || name == "*" {
+        "Default"
+    } else {
+        name
+    }
 }
 
 fn item_menu(item: &QueueItem, index: usize, total: usize) -> Menu {
@@ -144,6 +170,31 @@ fn item_menu(item: &QueueItem, index: usize, total: usize) -> Menu {
             Action::Push(Box::new(Menu::new("Priority", choices)))
         },
     ));
+    let (cat_id, category) = (id.clone(), item.category.clone());
+    items.push(Item::new(
+        format!("Category: {}", category_name(&category)),
+        "albums-outline",
+        move |_| {
+            Action::Push(Box::new(super::choose::Choose::new(
+                KIND,
+                "Category",
+                "Category changed",
+                move |t, c| {
+                    Ok(sabnzbd::categories(t, c)?
+                        .into_iter()
+                        .map(|name| super::choose::Choice {
+                            current: name == category,
+                            label: category_name(&name).to_owned(),
+                            value: name,
+                        })
+                        .collect())
+                },
+                move |t, c, name| {
+                    sabnzbd::run(t, c, &Sab::SetCategory(cat_id.clone(), name.clone()))
+                },
+            )))
+        },
+    ));
     let name = item.name.clone();
     items.push(Item::new("Delete", "trash-outline", move |_| {
         Action::Push(Box::new(Menu::confirm(
@@ -189,7 +240,7 @@ pub fn queue_row(r: &mut Renderer, rect: Rect, item: &QueueItem, focused: bool) 
         &item.name,
         BODY,
         Weight::Semibold,
-        TEXT,
+        TEXT(),
         rect.w - 400.,
     );
     let sub = format!(
@@ -205,13 +256,13 @@ pub fn queue_row(r: &mut Renderer, rect: Rect, item: &QueueItem, focused: bool) 
         sub.trim_start_matches(" · "),
         SMALL,
         Weight::Regular,
-        MUTED,
+        MUTED(),
         rect.w - 400.,
     );
     let color = if item.status == "Paused" {
-        ORANGE
+        ORANGE()
     } else {
-        ACCENT
+        ACCENT()
     };
     widgets::progress(
         r,
@@ -235,7 +286,7 @@ pub fn queue_row(r: &mut Renderer, rect: Rect, item: &QueueItem, focused: bool) 
         &item.time_left,
         19.,
         Weight::Regular,
-        MUTED,
+        MUTED(),
     );
 }
 
@@ -270,13 +321,13 @@ fn summary(r: &mut Renderer, ctx: &Ctx, q: &Queue, y: f32) {
     let w = (CONTENT.w - 3. * 24.) / 4.;
     for (i, (icon, value, label)) in tiles.iter().enumerate() {
         let rect = Rect::new(CONTENT.x + i as f32 * (w + 24.), y, w, 110.);
-        r.gradient(rect, RADIUS, CARD_TOP, CARD_BOTTOM);
-        let color = if i == 0 && q.paused { ORANGE } else { TEXT };
+        r.gradient(rect, RADIUS, CARD_TOP(), CARD_BOTTOM());
+        let color = if i == 0 && q.paused { ORANGE() } else { TEXT() };
         ctx.icons.draw(
             r,
             icon,
             Rect::new(rect.x + 26., rect.y + 35., 40., 40.),
-            ACCENT,
+            ACCENT(),
         );
         widgets::fitted(
             r,
@@ -295,7 +346,7 @@ fn summary(r: &mut Renderer, ctx: &Ctx, q: &Queue, y: f32) {
             label,
             SMALL,
             Weight::Regular,
-            MUTED,
+            MUTED(),
         );
     }
     if q.speed_limit_percent < 99.5 {
@@ -306,7 +357,7 @@ fn summary(r: &mut Renderer, ctx: &Ctx, q: &Queue, y: f32) {
             &format!("Speed limited to {:.0}%", q.speed_limit_percent),
             SMALL,
             Weight::Semibold,
-            ORANGE,
+            ORANGE(),
         );
     }
 }
@@ -320,7 +371,7 @@ pub fn chart(r: &mut Renderer, stats: &ServerStats, area: Rect) {
     for i in 0..=3 {
         let frac = i as f32 / 3.;
         let y = plot.bottom() - plot.h * frac;
-        r.fill(Rect::new(plot.x, y, plot.w, 1.), TRACK.alpha(0.6));
+        r.fill(Rect::new(plot.x, y, plot.w, 1.), TRACK().alpha(0.6));
         widgets::text(
             r,
             area.x,
@@ -328,7 +379,7 @@ pub fn chart(r: &mut Renderer, stats: &ServerStats, area: Rect) {
             &format::bytes(max * frac as f64),
             18.,
             Weight::Regular,
-            MUTED,
+            MUTED(),
         );
     }
     let slot = plot.w / days.len() as f32;
@@ -339,8 +390,8 @@ pub fn chart(r: &mut Renderer, stats: &ServerStats, area: Rect) {
             r.gradient(
                 Rect::new(x, plot.bottom() - h, slot * 0.5, h),
                 slot * 0.25,
-                ORANGE,
-                ORANGE.mix(CARD_BOTTOM, 0.5),
+                ORANGE(),
+                ORANGE().mix(CARD_BOTTOM(), 0.5),
             );
         }
         if i % 2 == 0 {
@@ -351,7 +402,7 @@ pub fn chart(r: &mut Renderer, stats: &ServerStats, area: Rect) {
                 format::weekday(*date),
                 18.,
                 Weight::Regular,
-                MUTED,
+                MUTED(),
             );
         }
     }
@@ -603,9 +654,9 @@ impl Screen for Sabnzbd {
                         let h = &items[i];
                         widgets::row(r, rect, f);
                         let color = match h.status.as_str() {
-                            "Completed" => ACCENT,
-                            "Failed" => RED,
-                            _ => ORANGE,
+                            "Completed" => ACCENT(),
+                            "Failed" => RED(),
+                            _ => ORANGE(),
                         };
                         r.rounded(
                             Rect::new(rect.x + 24., rect.y + 22., 8., rect.h - 44.),
@@ -619,7 +670,7 @@ impl Screen for Sabnzbd {
                             &h.name,
                             BODY,
                             Weight::Semibold,
-                            TEXT,
+                            TEXT(),
                             rect.w - 420.,
                         );
                         let sub = if h.fail_message.is_empty() {
@@ -634,7 +685,7 @@ impl Screen for Sabnzbd {
                             &sub,
                             SMALL,
                             Weight::Regular,
-                            MUTED,
+                            MUTED(),
                             rect.w - 420.,
                         );
                         widgets::text_right(
@@ -658,7 +709,7 @@ impl Screen for Sabnzbd {
                             &format!("{} · {when}", format::bytes(h.bytes)),
                             19.,
                             Weight::Regular,
-                            MUTED,
+                            MUTED(),
                         );
                     },
                 );
@@ -697,7 +748,7 @@ impl Screen for Sabnzbd {
                 let w = (CONTENT.w - 3. * 24.) / 4.;
                 for (i, (label, value)) in tiles.iter().enumerate() {
                     let rect = Rect::new(CONTENT.x + i as f32 * (w + 24.), top, w, 110.);
-                    r.gradient(rect, RADIUS, CARD_TOP, CARD_BOTTOM);
+                    r.gradient(rect, RADIUS, CARD_TOP(), CARD_BOTTOM());
                     widgets::text(
                         r,
                         rect.x + 30.,
@@ -705,7 +756,7 @@ impl Screen for Sabnzbd {
                         &format::bytes(*value),
                         H2,
                         Weight::Semibold,
-                        TEXT,
+                        TEXT(),
                     );
                     widgets::text(
                         r,
@@ -714,7 +765,7 @@ impl Screen for Sabnzbd {
                         label,
                         SMALL,
                         Weight::Regular,
-                        MUTED,
+                        MUTED(),
                     );
                 }
                 let card = Rect::new(CONTENT.x, top + 140., CONTENT.w * 0.62, 520.);
@@ -789,7 +840,7 @@ impl Screen for Sabnzbd {
                         |r, rect, i, f| {
                             let server = &configured[i];
                             widgets::row(r, rect, f);
-                            let color = if server.enabled { ACCENT } else { FAINT };
+                            let color = if server.enabled { ACCENT() } else { FAINT() };
                             r.rounded(Rect::new(rect.x + 18., rect.y + 25., 12., 12.), 6., color);
                             widgets::fitted(
                                 r,
@@ -798,7 +849,7 @@ impl Screen for Sabnzbd {
                                 &server.display,
                                 SMALL,
                                 Weight::Semibold,
-                                if server.enabled { TEXT } else { MUTED },
+                                if server.enabled { TEXT() } else { MUTED() },
                                 rect.w - 220.,
                             );
                             let total = totals
@@ -812,7 +863,7 @@ impl Screen for Sabnzbd {
                                 &format::bytes(total),
                                 SMALL,
                                 Weight::Regular,
-                                MUTED,
+                                MUTED(),
                             );
                         },
                     );

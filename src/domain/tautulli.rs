@@ -17,6 +17,8 @@ const NAME: &str = "Tautulli";
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Session {
+    /// What Tautulli needs to stop this stream.
+    pub id: String,
     /// Display name of the viewer.
     pub user: String,
     pub title: String,
@@ -179,6 +181,7 @@ pub fn parse_activity(data: &Value) -> Activity {
         sessions: arr(data, "sessions")
             .iter()
             .map(|x| Session {
+                id: s(x, "session_id"),
                 user: [s(x, "friendly_name"), s(x, "user")]
                     .into_iter()
                     .find(|n| !n.is_empty())
@@ -283,6 +286,26 @@ pub fn test(t: &dyn Transport, config: &ServiceConfig) -> ApiResult<ConnState> {
         version: s(&info, "tautulli_version"),
         api: Some("v2".into()),
     })
+}
+
+/// Stops one stream. Plex only allows this with a Plex Pass.
+pub fn terminate(t: &dyn Transport, c: &ServiceConfig, id: &str) -> ApiResult<()> {
+    if id.is_empty() {
+        return Err("This stream cannot be stopped".into());
+    }
+    let extra = format!(
+        "session_id={}&message={}",
+        query_escape(id),
+        query_escape("Stopped from the TV")
+    );
+    call(t, c, "terminate_session", &extra)
+        .map(|_| ())
+        .map_err(|e| format!("{e} (stopping a stream needs Plex Pass)"))
+}
+
+/// Reads the list of libraries from Plex again.
+pub fn refresh_libraries(t: &dyn Transport, c: &ServiceConfig) -> ApiResult<()> {
+    call(t, c, "refresh_libraries_list", "").map(|_| ())
 }
 
 #[cfg(test)]

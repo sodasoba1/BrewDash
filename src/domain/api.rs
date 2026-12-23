@@ -52,6 +52,16 @@ pub fn net(error: HttpError) -> String {
     error.to_string()
 }
 
+/// For work that a server only answers when it is finished (searches, list updates): running out
+/// of patience here does not stop it there, so a timeout counts as started. `None` then.
+pub fn started(result: Result<Response, HttpError>) -> ApiResult<Option<Response>> {
+    match result {
+        Ok(response) => Ok(Some(response)),
+        Err(HttpError::Timeout) => Ok(None),
+        Err(error) => Err(net(error)),
+    }
+}
+
 pub fn send_json(
     t: &dyn Transport,
     config: &ServiceConfig,
@@ -231,6 +241,18 @@ pub mod fake {
                 .iter()
                 .find(|(m, p, _)| *m == method && p.starts_with(prefix))
                 .map(|(_, _, body)| body.clone())
+        }
+    }
+
+    impl Fake {
+        /// How many requests started with `prefix`.
+        pub fn count(&self, method: Method, prefix: &str) -> usize {
+            self.calls
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|(m, p, _)| *m == method && p.starts_with(prefix))
+                .count()
         }
     }
 

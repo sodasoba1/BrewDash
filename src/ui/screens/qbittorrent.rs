@@ -28,19 +28,19 @@ pub fn load(ctx: &mut Ctx, loader: &mut Loader<Overview>, every: f64) {
 pub fn status_label(o: &Overview) -> (String, Color) {
     let s = &o.transfer;
     if s.connection == "disconnected" {
-        ("Disconnected".into(), RED)
+        ("Disconnected".into(), RED())
     } else if s.dl_speed > 0 {
         (
             format!("Downloading · {}", format::speed(s.dl_speed as f64)),
-            ACCENT,
+            ACCENT(),
         )
     } else if s.up_speed > 0 {
         (
             format!("Seeding · {}", format::speed(s.up_speed as f64)),
-            ACCENT,
+            ACCENT(),
         )
     } else {
-        ("Idle".into(), MUTED)
+        ("Idle".into(), MUTED())
     }
 }
 
@@ -67,6 +67,7 @@ pub struct Qbittorrent {
     /// 0 = downloading, 1 = completed.
     list: usize,
     offset: [usize; 2],
+    scroll: [widgets::Scroll; 2],
 }
 
 /// Runs one qBittorrent action in the background and toasts `done` when it has finished.
@@ -86,7 +87,7 @@ fn run(
 }
 
 /// The options for all torrents.
-fn options_menu(alt_speeds: bool) -> Menu {
+fn options_menu(alt_speeds: bool, limit: u64) -> Menu {
     Menu::new(
         "qBittorrent options",
         vec![
@@ -104,6 +105,7 @@ fn options_menu(alt_speeds: bool) -> Menu {
                 run(ctx, "Speed limits switched", qbittorrent::toggle_alt_speeds)
             })
             .checked(alt_speeds),
+            super::common::limit_item(KIND, limit, qbittorrent::set_download_limit),
         ],
     )
 }
@@ -125,6 +127,66 @@ fn torrent_menu(t: &Torrent) -> Menu {
             run(ctx, "Torrent paused", move |t, c| {
                 qbittorrent::pause(t, c, Some(&h))
             })
+        }));
+    }
+    let (h, now) = (hash.clone(), t.category.clone());
+    let label = if now.is_empty() {
+        "Category".to_owned()
+    } else {
+        format!("Category: {now}")
+    };
+    items.push(Item::new(label, "albums-outline", move |_| {
+        Action::Push(Box::new(super::choose::Choose::new(
+            KIND,
+            "Category",
+            "Category changed",
+            move |t, c| {
+                let mut out = vec![super::choose::Choice {
+                    value: String::new(),
+                    label: "No category".to_owned(),
+                    current: now.is_empty(),
+                }];
+                out.extend(qbittorrent::categories(t, c)?.into_iter().map(|name| {
+                    super::choose::Choice {
+                        current: name == now,
+                        label: name.clone(),
+                        value: name,
+                    }
+                }));
+                Ok(out)
+            },
+            move |t, c, name| qbittorrent::set_category(t, c, &h, name),
+        )))
+    }));
+    for (label, icon, done, act) in [
+        (
+            "Move to the top",
+            "arrow-up-outline",
+            "Moved to the top",
+            qbittorrent::TorrentAct::Top,
+        ),
+        (
+            "Move to the bottom",
+            "arrow-down-outline",
+            "Moved to the bottom",
+            qbittorrent::TorrentAct::Bottom,
+        ),
+        (
+            "Ask the trackers again",
+            "refresh-outline",
+            "Asked the trackers again",
+            qbittorrent::TorrentAct::Reannounce,
+        ),
+        (
+            "Check the files",
+            "checkmark-circle-outline",
+            "Checking the files",
+            qbittorrent::TorrentAct::Recheck,
+        ),
+    ] {
+        let h = hash.clone();
+        items.push(Item::new(label, icon, move |ctx| {
+            run(ctx, done, move |t, c| qbittorrent::act(t, c, act, &h))
         }));
     }
     for (label, files) in [
@@ -175,6 +237,12 @@ impl Screen for Qbittorrent {
         if !ctx.configured(KIND) {
             return hit.zone == zone::BUTTONS;
         }
+        let list = usize::from(hit.zone.wrapping_sub(zone::ROWS));
+        if list < 2 && hit.index < self.len(list) {
+            self.list = list;
+            self.offset[list] = hit.index;
+            return true;
+        }
         false
     }
 
@@ -188,8 +256,12 @@ impl Screen for Qbittorrent {
             Key::Right => self.list = 1,
             Key::Back => return Action::FocusRail,
             Key::Menu => {
-                let alt = self.data.data.as_ref().is_some_and(|o| o.alt_speeds);
-                return Action::Push(Box::new(options_menu(alt)));
+                let (alt, limit) = self
+                    .data
+                    .data
+                    .as_ref()
+                    .map_or((false, 0), |o| (o.alt_speeds, o.transfer.dl_limit));
+                return Action::Push(Box::new(options_menu(alt, limit)));
             }
             Key::Ok => {
                 let torrent = self.data.data.as_ref().and_then(|o| {
@@ -257,7 +329,7 @@ impl Screen for Qbittorrent {
                 &format!("v{}", o.version.trim_start_matches('v')),
                 SMALL,
                 Weight::Regular,
-                FAINT,
+                FAINT(),
             );
         }
         if let Some(error) = &self.data.error {
@@ -268,7 +340,7 @@ impl Screen for Qbittorrent {
                 error,
                 SMALL,
                 Weight::Regular,
-                RED,
+                RED(),
                 840.,
             );
         }
@@ -281,21 +353,21 @@ impl Screen for Qbittorrent {
             .filter(|x| qbittorrent::is_problem(&x.state))
             .count();
         let tiles = [
-            (format::speed(t.dl_speed as f64), "Download speed", TEXT),
-            (format::speed(t.up_speed as f64), "Upload speed", TEXT),
-            (active.len().to_string(), "Downloading", TEXT),
-            (done.len().to_string(), "Completed", TEXT),
+            (format::speed(t.dl_speed as f64), "Download speed", TEXT()),
+            (format::speed(t.up_speed as f64), "Upload speed", TEXT()),
+            (active.len().to_string(), "Downloading", TEXT()),
+            (done.len().to_string(), "Completed", TEXT()),
             (
                 problems.to_string(),
                 "With errors",
-                if problems > 0 { RED } else { MUTED },
+                if problems > 0 { RED() } else { MUTED() },
             ),
         ];
         let y = 160.;
         let w = (CONTENT.w - 4. * 20.) / 5.;
         for (i, (value, label, color)) in tiles.iter().enumerate() {
             let rect = Rect::new(CONTENT.x + i as f32 * (w + 20.), y, w, 110.);
-            r.gradient(rect, RADIUS, CARD_TOP, CARD_BOTTOM);
+            r.gradient(rect, RADIUS, CARD_TOP(), CARD_BOTTOM());
             widgets::fitted(
                 r,
                 rect.x + 26.,
@@ -313,7 +385,7 @@ impl Screen for Qbittorrent {
                 label,
                 SMALL,
                 Weight::Regular,
-                MUTED,
+                MUTED(),
                 w - 40.,
             );
         }
@@ -335,7 +407,7 @@ impl Screen for Qbittorrent {
             &notes.join(" · "),
             SMALL,
             Weight::Regular,
-            MUTED,
+            MUTED(),
             CONTENT.w,
         );
 
@@ -367,7 +439,7 @@ impl Qbittorrent {
         };
         let body = widgets::card(r, ctx.icons, card, icon, "From qBittorrent", title);
         if self.list == list {
-            r.rounded(Rect::new(card.x, card.y, 5., 40.), 2.5, ACCENT);
+            r.rounded(Rect::new(card.x, card.y, 5., 40.), 2.5, ACCENT());
         }
         if items.is_empty() {
             widgets::text(
@@ -377,22 +449,23 @@ impl Qbittorrent {
                 empty,
                 BODY,
                 Weight::Regular,
-                MUTED,
+                MUTED(),
             );
             return;
         }
-        let fit = ((card.bottom() - body - 16.) / ROW).floor().max(1.) as usize;
-        let start = self.offset[list].min(items.len().saturating_sub(1));
-        for (n, t) in items.iter().skip(start).take(fit).enumerate() {
-            let y = body - 6. + n as f32 * ROW;
-            if n == 0 && self.list == list {
-                // The torrent that OK acts on.
-                widgets::focus_ring(
-                    r,
-                    Rect::new(card.x + 12., y - 10., card.w - 24., ROW - 4.),
-                    12.,
-                );
-            }
+        let focus = (self.list == list).then_some(self.offset[list]);
+        let rows = widgets::rows(
+            r,
+            card,
+            body,
+            ROW,
+            items.len(),
+            list,
+            focus,
+            &mut self.scroll[list],
+        );
+        for (n, y) in rows {
+            let t = items[n];
             let side = if list == 0 { 200. } else { 60. };
             widgets::fitted(
                 r,
@@ -401,7 +474,7 @@ impl Qbittorrent {
                 &t.name,
                 SMALL,
                 Weight::Semibold,
-                TEXT,
+                TEXT(),
                 card.w - side,
             );
             let mut sub = qbittorrent::state_label(&t.state).to_owned();
@@ -422,9 +495,9 @@ impl Qbittorrent {
                 sub = format!("{sub} · {}", t.category);
             }
             let color = if qbittorrent::is_problem(&t.state) {
-                RED
+                RED()
             } else {
-                MUTED
+                MUTED()
             };
             widgets::fitted(
                 r,
@@ -444,7 +517,7 @@ impl Qbittorrent {
                     &format!("{:.0}%", t.progress * 100.),
                     SMALL,
                     Weight::Semibold,
-                    TEXT,
+                    TEXT(),
                 );
                 widgets::text_right(
                     r,
@@ -453,13 +526,13 @@ impl Qbittorrent {
                     &format::bytes(t.size as f64),
                     19.,
                     Weight::Regular,
-                    MUTED,
+                    MUTED(),
                 );
                 widgets::progress(
                     r,
                     Rect::new(card.x + 30., y + 58., card.w - 60., 6.),
                     t.progress as f64,
-                    ACCENT,
+                    ACCENT(),
                 );
             } else {
                 widgets::text_right(
@@ -469,20 +542,10 @@ impl Qbittorrent {
                     &format::bytes(t.size as f64),
                     SMALL,
                     Weight::Regular,
-                    MUTED,
+                    MUTED(),
                 );
             }
         }
-        if items.len() > start + fit {
-            widgets::text_right(
-                r,
-                card.right() - 30.,
-                card.y + 40.,
-                &format!("+{} more", items.len() - start - fit),
-                SMALL,
-                Weight::Regular,
-                FAINT,
-            );
-        }
+        r.pop_clip();
     }
 }

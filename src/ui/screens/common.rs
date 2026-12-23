@@ -85,7 +85,7 @@ pub fn not_set_up(r: &mut Renderer, ctx: &Ctx, kind: ServiceKind, y: f32) {
         },
         BODY,
         Weight::Regular,
-        MUTED,
+        MUTED(),
     );
     widgets::button(
         r,
@@ -339,7 +339,7 @@ impl SettingsTab {
                         r,
                         icon,
                         Rect::new(rect.x + 28., rect.y + (rect.h - 36.) / 2., 36., 36.),
-                        if f { TEXT } else { MUTED },
+                        if f { TEXT() } else { MUTED() },
                     );
                 }
                 widgets::fitted(
@@ -349,7 +349,7 @@ impl SettingsTab {
                     label,
                     BODY,
                     Weight::Semibold,
-                    if f { TEXT } else { MUTED },
+                    if f { TEXT() } else { MUTED() },
                     rect.w - 190.,
                 );
                 if checked {
@@ -357,12 +357,81 @@ impl SettingsTab {
                         r,
                         "checkmark-outline",
                         Rect::new(rect.right() - 68., rect.y + (rect.h - 36.) / 2., 36., 36.),
-                        ACCENT,
+                        ACCENT(),
                     );
                 }
             },
         );
     }
+}
+
+/// Runs one app action in the background and toasts `done` when it has finished.
+pub fn run_action(
+    ctx: &mut Ctx,
+    kind: crate::core::config::ServiceKind,
+    done: &str,
+    f: impl FnOnce(
+        &dyn crate::core::http::Transport,
+        &crate::core::config::ServiceConfig,
+    ) -> crate::domain::api::ApiResult<()>
+    + Send
+    + 'static,
+) -> Action {
+    let c = ctx.config(kind).clone();
+    ctx.jobs.action(done, move |t| f(t, &c));
+    Action::None
+}
+
+/// A menu item that starts one of Radarr's or Sonarr's own commands.
+pub fn arr_command(
+    app: Arr,
+    label: &'static str,
+    icon: &'static str,
+    command: &'static str,
+) -> Item {
+    let kind = match app {
+        Arr::Radarr => crate::core::config::ServiceKind::Radarr,
+        Arr::Sonarr => crate::core::config::ServiceKind::Sonarr,
+    };
+    Item::new(label, icon, move |ctx| {
+        run_action(ctx, kind, "Started", move |t, c| {
+            arr::command(t, c, app, serde_json::json!({ "name": command }))
+        })
+    })
+}
+
+/// Download limits offered, in KiB/s (0 = no limit).
+pub const DOWNLOAD_LIMITS: [(u32, &str); 6] = [
+    (0, "No limit"),
+    (1024, "1 MB/s"),
+    (5120, "5 MB/s"),
+    (10_240, "10 MB/s"),
+    (25_600, "25 MB/s"),
+    (51_200, "50 MB/s"),
+];
+
+/// A menu item that opens the download limits. `current` is in bytes per second.
+pub fn limit_item(
+    kind: crate::core::config::ServiceKind,
+    current: u64,
+    set: fn(
+        &dyn crate::core::http::Transport,
+        &crate::core::config::ServiceConfig,
+        u32,
+    ) -> crate::domain::api::ApiResult<()>,
+) -> Item {
+    Item::new("Download speed limit", "speedometer-outline", move |_| {
+        let items = DOWNLOAD_LIMITS
+            .iter()
+            .map(|(kib, label)| {
+                Item::new(*label, "", move |ctx| {
+                    run_action(ctx, kind, "Speed limit set", move |t, c| set(t, c, *kib))
+                })
+                .checked(u64::from(*kib) == current / 1024)
+            })
+            .collect();
+        Action::Push(Box::new(Menu::new("Download speed limit", items)))
+    })
 }
 
 pub fn list_move(focus: usize, len: usize, key: Key) -> Option<usize> {
@@ -392,7 +461,7 @@ pub fn draw_queue_row(r: &mut Renderer, ctx: &Ctx, rect: Rect, q: &QueueRecord, 
         title,
         BODY,
         Weight::Semibold,
-        TEXT,
+        TEXT(),
         rect.w - 420.,
     );
     let sub = if q.episode.is_empty() {
@@ -407,15 +476,15 @@ pub fn draw_queue_row(r: &mut Renderer, ctx: &Ctx, rect: Rect, q: &QueueRecord, 
         &sub,
         SMALL,
         Weight::Regular,
-        MUTED,
+        MUTED(),
         rect.w - 420.,
     );
     let color = if q.state == "importPending" || q.state == "importing" {
-        BLUE
+        BLUE()
     } else if !q.messages.is_empty() || q.status == "warning" {
-        ORANGE
+        ORANGE()
     } else {
-        ACCENT
+        ACCENT()
     };
     widgets::progress(
         r,
@@ -448,17 +517,25 @@ pub fn draw_queue_row(r: &mut Renderer, ctx: &Ctx, rect: Rect, q: &QueueRecord, 
     .copied()
     .collect::<Vec<_>>()
     .join(" · ");
-    widgets::text_right(r, right, rect.y + 50., &detail, 19., Weight::Regular, MUTED);
+    widgets::text_right(
+        r,
+        right,
+        rect.y + 50.,
+        &detail,
+        19.,
+        Weight::Regular,
+        MUTED(),
+    );
     let _ = ctx;
 }
 
 pub fn draw_history_row(r: &mut Renderer, rect: Rect, h: &HistoryRecord, focused: bool) {
     widgets::row(r, rect, focused);
     let color = match h.event.as_str() {
-        "downloadFolderImported" => ACCENT,
-        "grabbed" => BLUE,
-        "downloadFailed" => RED,
-        _ => MUTED,
+        "downloadFolderImported" => ACCENT(),
+        "grabbed" => BLUE(),
+        "downloadFailed" => RED(),
+        _ => MUTED(),
     };
     r.rounded(
         Rect::new(rect.x + 24., rect.y + 22., 8., rect.h - 44.),
@@ -477,7 +554,7 @@ pub fn draw_history_row(r: &mut Renderer, rect: Rect, h: &HistoryRecord, focused
         &title,
         BODY,
         Weight::Semibold,
-        TEXT,
+        TEXT(),
         rect.w - 420.,
     );
     widgets::fitted(
@@ -487,7 +564,7 @@ pub fn draw_history_row(r: &mut Renderer, rect: Rect, h: &HistoryRecord, focused
         &h.source,
         SMALL,
         Weight::Regular,
-        MUTED,
+        MUTED(),
         rect.w - 420.,
     );
     widgets::text_right(
@@ -507,7 +584,7 @@ pub fn draw_history_row(r: &mut Renderer, rect: Rect, h: &HistoryRecord, focused
         detail.trim_start_matches(" · "),
         19.,
         Weight::Regular,
-        MUTED,
+        MUTED(),
     );
 }
 
@@ -766,7 +843,7 @@ impl Screen for Releases {
             &self.title,
             BODY,
             Weight::Regular,
-            MUTED,
+            MUTED(),
             1500.,
         );
         let area = Rect::new(CONTENT.x, 220., CONTENT.w, 1080. - 260.);
@@ -778,7 +855,7 @@ impl Screen for Releases {
                 "Searching your indexers… this can take a minute.",
                 BODY,
                 Weight::Regular,
-                MUTED,
+                MUTED(),
             );
             return;
         }
@@ -816,7 +893,7 @@ impl Screen for Releases {
             |r, rect, i, focused| {
                 let release = &items[i];
                 widgets::row(r, rect, focused);
-                let color = if release.rejected { FAINT } else { TEXT };
+                let color = if release.rejected { FAINT() } else { TEXT() };
                 widgets::fitted(
                     r,
                     rect.x + 28.,
@@ -839,7 +916,7 @@ impl Screen for Releases {
                     &detail,
                     SMALL,
                     Weight::Regular,
-                    if release.rejected { ORANGE } else { MUTED },
+                    if release.rejected { ORANGE() } else { MUTED() },
                     rect.w - 480.,
                 );
                 widgets::text_right(
@@ -849,7 +926,7 @@ impl Screen for Releases {
                     &format!("{} · {}", release.quality, format::bytes(release.size)),
                     SMALL,
                     Weight::Semibold,
-                    if release.rejected { MUTED } else { ACCENT },
+                    if release.rejected { MUTED() } else { ACCENT() },
                 );
                 let age = match release.seeders {
                     Some(s) => format!("{s} seeders · {} d", release.age_days),
@@ -862,7 +939,7 @@ impl Screen for Releases {
                     &age,
                     19.,
                     Weight::Regular,
-                    MUTED,
+                    MUTED(),
                 );
             },
         );
@@ -954,7 +1031,7 @@ impl Screen for TitleHistory {
             &self.title,
             BODY,
             Weight::Regular,
-            MUTED,
+            MUTED(),
             1500.,
         );
         let area = Rect::new(CONTENT.x, 220., CONTENT.w, 1080. - 250.);
@@ -1103,7 +1180,7 @@ impl ArrSystem {
         if self.status.data.is_some() {
             for (i, (label, value)) in rows.iter().enumerate() {
                 let y = body - 6. + i as f32 * 46.;
-                widgets::text(r, info.x + 30., y, label, SMALL, Weight::Regular, MUTED);
+                widgets::text(r, info.x + 30., y, label, SMALL, Weight::Regular, MUTED());
                 let shown = if value.is_empty() {
                     "-"
                 } else {
@@ -1116,7 +1193,7 @@ impl ArrSystem {
                     shown,
                     SMALL,
                     Weight::Semibold,
-                    TEXT,
+                    TEXT(),
                     info.w - 260.,
                 );
             }
@@ -1146,7 +1223,7 @@ impl ArrSystem {
         let body = widgets::card(r, ctx.icons, health, "warning-outline", "Health", &title);
         for (i, h) in issues.iter().take(5).enumerate() {
             let y = body - 6. + i as f32 * 50.;
-            let color = if h.level == "error" { RED } else { ORANGE };
+            let color = if h.level == "error" { RED() } else { ORANGE() };
             r.rounded(Rect::new(health.x + 30., y + 9., 12., 12.), 6., color);
             widgets::fitted(
                 r,
@@ -1155,7 +1232,7 @@ impl ArrSystem {
                 &h.message,
                 SMALL,
                 Weight::Regular,
-                TEXT,
+                TEXT(),
                 health.w - 86.,
             );
         }
@@ -1173,11 +1250,11 @@ impl ArrSystem {
         for d in self.disks.data.clone().unwrap_or_default().iter().take(7) {
             let used = 1. - d.free / d.total.max(1.);
             let color = if used > 0.9 {
-                RED
+                RED()
             } else if used > 0.75 {
-                ORANGE
+                ORANGE()
             } else {
-                ACCENT
+                ACCENT()
             };
             widgets::fitted(
                 r,
@@ -1186,7 +1263,7 @@ impl ArrSystem {
                 &d.path,
                 SMALL,
                 Weight::Regular,
-                TEXT,
+                TEXT(),
                 disks.w - 320.,
             );
             let free = format!(
@@ -1201,7 +1278,7 @@ impl ArrSystem {
                 &free,
                 19.,
                 Weight::Semibold,
-                MUTED,
+                MUTED(),
             );
             widgets::progress(
                 r,
@@ -1220,7 +1297,7 @@ impl ArrSystem {
                 "Root folders",
                 BODY,
                 Weight::Semibold,
-                TEXT,
+                TEXT(),
             );
             y += 54.;
             let room = ((disks.bottom() - y - 20.) / 40.).max(0.) as usize;
@@ -1232,7 +1309,7 @@ impl ArrSystem {
                     path,
                     SMALL,
                     Weight::Regular,
-                    MUTED,
+                    MUTED(),
                     disks.w - 260.,
                 );
                 let label = format!("{} free", format::bytes(*free));
@@ -1243,7 +1320,7 @@ impl ArrSystem {
                     &label,
                     19.,
                     Weight::Regular,
-                    MUTED,
+                    MUTED(),
                 );
                 y += 40.;
             }
@@ -1332,23 +1409,27 @@ impl LetterJump {
         let step = (area.h / 27.).min(34.);
         let top = area.y + (area.h - step * 27.) / 2.;
         if self.active {
-            r.rounded(Rect::new(x, top - 6., JUMP_W, step * 27. + 12.), 14., PANEL);
+            r.rounded(
+                Rect::new(x, top - 6., JUMP_W, step * 27. + 12.),
+                14.,
+                PANEL(),
+            );
         }
         for (i, letter) in LETTERS.iter().enumerate() {
             let label = (*letter as char).to_string();
             let y = top + i as f32 * step;
             let here = i == if self.active { self.slot } else { current };
             let color = if here && self.active {
-                BG
+                BG()
             } else if here {
-                ACCENT
+                ACCENT()
             } else if slots.contains(&i) {
-                MUTED
+                MUTED()
             } else {
-                FAINT
+                FAINT()
             };
             if here && self.active {
-                r.rounded(Rect::new(x + 8., y, JUMP_W - 16., step), 8., FOCUS);
+                r.rounded(Rect::new(x + 8., y, JUMP_W - 16., step), 8., FOCUS());
             }
             let w = r.measure(&label, SMALL, Weight::Semibold);
             widgets::text(
@@ -1377,7 +1458,7 @@ pub fn synopsis(r: &mut Renderer, area: Rect, overview: &str) {
         area.y,
         text,
         BODY,
-        MUTED.mix(TEXT, 0.4),
+        MUTED().mix(TEXT(), 0.4),
         area.w.min(1500.),
         2,
     );

@@ -150,7 +150,7 @@ impl Screen for Sites {
             "Your own pages on the local network. They open in their own TV app when installed, else in the browser; hold OK to edit.",
             BODY,
             Weight::Regular,
-            MUTED,
+            MUTED(),
         );
         let sites = &ctx.settings.sites;
         let area = Rect::new(CONTENT.x, 220., 1200., 1080. - 250.);
@@ -172,7 +172,7 @@ impl Screen for Sites {
                             r,
                             "globe-outline",
                             Rect::new(rect.x + 28., rect.y + 25., 44., 44.),
-                            ACCENT,
+                            ACCENT(),
                         );
                         widgets::fitted(
                             r,
@@ -181,7 +181,7 @@ impl Screen for Sites {
                             &site.name,
                             BODY,
                             Weight::Semibold,
-                            TEXT,
+                            TEXT(),
                             rect.w - 200.,
                         );
                         widgets::fitted(
@@ -191,14 +191,14 @@ impl Screen for Sites {
                             &site.url,
                             SMALL,
                             Weight::Regular,
-                            MUTED,
+                            MUTED(),
                             rect.w - 200.,
                         );
                         icons.draw(
                             r,
                             "open-outline",
                             Rect::new(rect.right() - 70., rect.y + 31., 32., 32.),
-                            if focused { TEXT } else { FAINT },
+                            if focused { TEXT() } else { FAINT() },
                         );
                     }
                     None => {
@@ -206,7 +206,7 @@ impl Screen for Sites {
                             r,
                             "add-circle-outline",
                             Rect::new(rect.x + 28., rect.y + 25., 44., 44.),
-                            TEXT,
+                            TEXT(),
                         );
                         widgets::text(
                             r,
@@ -215,7 +215,7 @@ impl Screen for Sites {
                             "Add a site",
                             BODY,
                             Weight::Semibold,
-                            TEXT,
+                            TEXT(),
                         );
                     }
                 }
@@ -227,14 +227,14 @@ impl Screen for Sites {
             CONTENT.right() - CONTENT.x - 1260.,
             380.,
         );
-        r.gradient(side, RADIUS, CARD_TOP, CARD_BOTTOM);
+        r.gradient(side, RADIUS, CARD_TOP(), CARD_BOTTOM());
         widgets::paragraph(
             r,
             side.x + 30.,
             side.y + 30.,
             "Add pages such as your Pi-hole admin or router page. Addresses must be on your network: a private IP, or a name like nas.local. Adding them from your phone (Settings > Set up with your phone) is quicker.",
             SMALL,
-            MUTED,
+            MUTED(),
             side.w - 60.,
             10,
         );

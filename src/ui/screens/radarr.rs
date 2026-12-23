@@ -97,7 +97,7 @@ pub fn sort_movies(movies: &mut [Movie], sort: Sort) {
             movies.sort_by(|a, b| a.sort_title.cmp(&b.sort_title).then(a.title.cmp(&b.title)))
         }
         Sort::Added => movies.sort_by(|a, b| b.added.cmp(&a.added)),
-        Sort::Year => movies.sort_by(|a, b| b.year.cmp(&a.year)),
+        Sort::Year => movies.sort_by_key(|m| std::cmp::Reverse(m.year)),
         Sort::Size => movies.sort_by(|a, b| b.size_on_disk.total_cmp(&a.size_on_disk)),
         Sort::Rating => movies.sort_by(|a, b| b.rating.total_cmp(&a.rating)),
     }
@@ -106,9 +106,9 @@ pub fn sort_movies(movies: &mut [Movie], sort: Sort) {
 fn badge(m: &Movie) -> Option<(String, crate::graphics::renderer::Color)> {
     match m.state() {
         "Downloaded" => None,
-        "Missing" => Some(("Missing".into(), RED)),
-        "Unmonitored" => Some(("Unmonitored".into(), FAINT)),
-        other => Some((other.into(), BLUE)),
+        "Missing" => Some(("Missing".into(), RED())),
+        "Unmonitored" => Some(("Unmonitored".into(), FAINT())),
+        other => Some((other.into(), BLUE())),
     }
 }
 
@@ -253,6 +253,18 @@ impl Radarr {
                     });
                     Action::None
                 }),
+                super::common::arr_command(
+                    APP,
+                    "Search for better quality",
+                    "arrow-up-outline",
+                    "CutoffUnmetMoviesSearch",
+                ),
+                super::common::arr_command(
+                    APP,
+                    "Check the indexers now",
+                    "cloud-download-outline",
+                    "RssSync",
+                ),
             ],
         )
     }
@@ -261,14 +273,14 @@ impl Radarr {
 fn stats_strip(r: &mut Renderer, movies: &[Movie], y: f32) {
     let s = radarr::stats(movies);
     let tiles = [
-        (s.movies.to_string(), "Movies", TEXT),
-        (s.downloaded.to_string(), "Downloaded", ACCENT),
+        (s.movies.to_string(), "Movies", TEXT()),
+        (s.downloaded.to_string(), "Downloaded", ACCENT()),
         (
             s.missing.to_string(),
             "Missing",
-            if s.missing > 0 { RED } else { TEXT },
+            if s.missing > 0 { RED() } else { TEXT() },
         ),
-        (format::bytes(s.on_disk), "On disk", TEXT),
+        (format::bytes(s.on_disk), "On disk", TEXT()),
     ];
     let mut x = CONTENT.right();
     for (value, label, color) in tiles.iter().rev() {
@@ -278,7 +290,7 @@ fn stats_strip(r: &mut Renderer, movies: &[Movie], y: f32) {
                 + 20.;
         x -= w;
         widgets::text(r, x, y, value, H2, Weight::Semibold, *color);
-        widgets::text(r, x, y + 44., label, SMALL, Weight::Regular, MUTED);
+        widgets::text(r, x, y + 44., label, SMALL, Weight::Regular, MUTED());
         x -= 40.;
     }
 }
@@ -615,8 +627,8 @@ impl Screen for Radarr {
                         widgets::row(r, rect, f);
                         let art = Rect::new(rect.x + 16., rect.y + 12., 76., rect.h - 24.);
                         match posters[n] {
-                            Some(t) => r.image(t, art, 8., TEXT),
-                            None => r.rounded(art, 8., PANEL_HI),
+                            Some(t) => r.image(t, art, 8., PICTURE),
+                            None => r.rounded(art, 8., PANEL_HI()),
                         }
                         widgets::fitted(
                             r,
@@ -625,7 +637,7 @@ impl Screen for Radarr {
                             &format!("{} ({})", m.title, m.year),
                             BODY,
                             Weight::Semibold,
-                            TEXT,
+                            TEXT(),
                             rect.w - 560.,
                         );
                         widgets::fitted(
@@ -635,7 +647,7 @@ impl Screen for Radarr {
                             &m.genres.join(", "),
                             SMALL,
                             Weight::Regular,
-                            MUTED,
+                            MUTED(),
                             rect.w - 560.,
                         );
                         let (when, kind) = next_release(m);
@@ -651,7 +663,7 @@ impl Screen for Radarr {
                             &label,
                             SMALL,
                             Weight::Semibold,
-                            if view == 2 { ACCENT } else { RED },
+                            if view == 2 { ACCENT() } else { RED() },
                         );
                     },
                 );
@@ -700,10 +712,11 @@ pub struct MovieDetail {
     started: bool,
 }
 
-const BUTTONS: [(&str, &str); 5] = [
+const BUTTONS: [(&str, &str); 6] = [
     ("search-outline", "Search"),
     ("list-outline", "Interactive search"),
     ("bookmark-outline", "Monitor"),
+    ("ribbon-outline", "Quality"),
     ("time-outline", "History"),
     ("trash-outline", "Delete"),
 ];
@@ -730,14 +743,14 @@ pub fn detail_layout(
 ) -> f32 {
     let art = Rect::new(CONTENT.x, TOP + 10., 340., 510.);
     match poster {
-        Some(t) => r.image(t, art, 16., TEXT),
+        Some(t) => r.image(t, art, 16., PICTURE),
         None => {
-            r.rounded(art, 16., PANEL_HI);
+            r.rounded(art, 16., PANEL_HI());
             ctx.icons.draw(
                 r,
                 "film-outline",
                 Rect::new(art.x + 130., art.y + 215., 80., 80.),
-                FAINT,
+                FAINT(),
             );
         }
     }
@@ -746,10 +759,10 @@ pub fn detail_layout(
     let lines = widgets::wrap(r, title, 54., Weight::Semibold, w, 2);
     let mut y = TOP + 10.;
     for line in &lines {
-        widgets::text(r, x, y, line, 54., Weight::Semibold, TEXT);
+        widgets::text(r, x, y, line, 54., Weight::Semibold, TEXT());
         y += 66.;
     }
-    widgets::fitted(r, x, y + 6., meta, BODY, Weight::Regular, MUTED, w);
+    widgets::fitted(r, x, y + 6., meta, BODY, Weight::Regular, MUTED(), w);
     y += 56.;
     let mut cx = x;
     for (label, color) in chips {
@@ -765,7 +778,7 @@ pub fn detail_layout(
         y,
         overview,
         BODY,
-        MUTED.mix(TEXT, 0.4),
+        MUTED().mix(TEXT(), 0.4),
         w.min(1100.),
         6,
     );
@@ -845,6 +858,9 @@ impl Screen for MovieDetail {
                         });
                     }
                     3 => {
+                        return super::choose::quality(APP, KIND, id, self.movie.quality_profile);
+                    }
+                    4 => {
                         return Action::Push(Box::new(super::common::TitleHistory::new(
                             APP,
                             id,
@@ -900,17 +916,17 @@ impl Screen for MovieDetail {
             meta.push(m.studio.clone());
         }
         let state_color = match m.state() {
-            "Downloaded" => ACCENT,
-            "Missing" => RED,
-            "Unmonitored" => FAINT,
-            _ => BLUE,
+            "Downloaded" => ACCENT(),
+            "Missing" => RED(),
+            "Unmonitored" => FAINT(),
+            _ => BLUE(),
         };
         let mut chips = vec![(m.state().to_owned(), state_color)];
         if !m.file_quality.is_empty() {
-            chips.push((m.file_quality.clone(), BLUE));
+            chips.push((m.file_quality.clone(), BLUE()));
         }
         if m.size_on_disk > 0. {
-            chips.push((format::bytes(m.size_on_disk), MUTED));
+            chips.push((format::bytes(m.size_on_disk), MUTED()));
         }
         if !m.genres.is_empty() {
             chips.push((
@@ -920,7 +936,7 @@ impl Screen for MovieDetail {
                     .cloned()
                     .collect::<Vec<_>>()
                     .join(" · "),
-                MUTED,
+                MUTED(),
             ));
         }
         let y = detail_layout(
@@ -955,7 +971,7 @@ impl Screen for MovieDetail {
                 &m.file_name,
                 SMALL,
                 Weight::Regular,
-                FAINT,
+                FAINT(),
                 CONTENT.w,
             );
         }
@@ -1160,7 +1176,7 @@ impl Screen for AddMovie {
             }
             let mut chips = Vec::new();
             if m.id > 0 {
-                chips.push(("In library".to_owned(), ACCENT));
+                chips.push(("In library".to_owned(), ACCENT()));
             }
             if !m.genres.is_empty() {
                 chips.push((
@@ -1170,7 +1186,7 @@ impl Screen for AddMovie {
                         .cloned()
                         .collect::<Vec<_>>()
                         .join(" · "),
-                    MUTED,
+                    MUTED(),
                 ));
             }
             let y = detail_layout(
@@ -1205,7 +1221,7 @@ impl Screen for AddMovie {
             ),
             BODY,
             Weight::Regular,
-            MUTED,
+            MUTED(),
         );
         let area = Rect::new(CONTENT.x, 220., CONTENT.w, 730.);
         if widgets::status(
@@ -1241,7 +1257,7 @@ impl Screen for AddMovie {
                 } else {
                     public_poster(ctx, m.remote_poster.as_deref())
                 },
-                badge: (m.id > 0).then(|| ("In library".to_owned(), ACCENT)),
+                badge: (m.id > 0).then(|| ("In library".to_owned(), ACCENT())),
             })
             .collect();
         poster_grid(

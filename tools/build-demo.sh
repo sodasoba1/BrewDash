@@ -14,6 +14,8 @@ unset BREWDASH_TMDB_TOKEN || true
 # RUSTFLAGS (set by some CI Rust setups) would replace the link flags below.
 unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS || true
 export CARGO_TARGET_WASM32_UNKNOWN_EMSCRIPTEN_RUSTFLAGS="\
+--remap-path-prefix=$ROOT=brewdash \
+--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo \
 -C link-arg=-sUSE_SDL=2 \
 -C link-arg=-sMAX_WEBGL_VERSION=1 \
 -C link-arg=-sGL_ENABLE_GET_PROC_ADDRESS=1 \

@@ -226,6 +226,11 @@ pub enum Action {
     /// Pause the whole queue for this many minutes.
     PauseFor(u32),
     AddUrl(String),
+    /// Download everything that failed again.
+    RetryAll,
+    /// "failed" or "completed": takes those lines out of the history, files stay.
+    ClearHistory(&'static str),
+    SetCategory(String, String),
 }
 
 impl Action {
@@ -256,6 +261,11 @@ impl Action {
             Self::Retry(id) => format!("mode=retry&value={}", e(id)),
             Self::SpeedLimit(p) => format!("mode=config&name=speedlimit&value={p}"),
             Self::PauseFor(minutes) => format!("mode=config&name=set_pause&value={minutes}"),
+            Self::RetryAll => "mode=retry_all".into(),
+            Self::ClearHistory(which) => format!("mode=history&name=delete&value={which}"),
+            Self::SetCategory(id, category) => {
+                format!("mode=change_cat&value={}&value2={}", e(id), e(category))
+            }
             Self::AddUrl(url) => format!("mode=addurl&name={}", e(url)),
         }
     }
@@ -276,6 +286,9 @@ impl Action {
             Self::Retry(_) => "Retrying",
             Self::SpeedLimit(_) => "Speed limit set",
             Self::AddUrl(_) => "NZB added",
+            Self::RetryAll => "Retrying everything that failed",
+            Self::ClearHistory(_) => "History cleared",
+            Self::SetCategory(..) => "Category changed",
         }
     }
 }
@@ -317,6 +330,16 @@ pub fn servers(t: &dyn Transport, config: &ServiceConfig) -> ApiResult<Vec<NewsS
 
 pub fn run(t: &dyn Transport, config: &ServiceConfig, action: &Action) -> ApiResult<()> {
     call(t, config, &action.query()).map(|_| ())
+}
+
+/// The categories set up in SABnzbd ("*" is its default one).
+pub fn categories(t: &dyn Transport, config: &ServiceConfig) -> ApiResult<Vec<String>> {
+    let json = call(t, config, "mode=get_cats")?;
+    Ok(super::api::arr(&json, "categories")
+        .iter()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect())
 }
 
 #[cfg(test)]
@@ -379,5 +402,25 @@ mod tests {
             days.iter().map(|d| d.1).collect::<Vec<_>>(),
             [0., 100., 12.]
         );
+    }
+
+    #[test]
+    fn history_and_category_actions_build_the_right_calls() {
+        assert_eq!(Action::RetryAll.query(), "mode=retry_all");
+        assert_eq!(
+            Action::ClearHistory("failed").query(),
+            "mode=history&name=delete&value=failed"
+        );
+        assert_eq!(
+            Action::SetCategory("a b".into(), "tv&x".into()).query(),
+            "mode=change_cat&value=a%20b&value2=tv%26x"
+        );
+        let fake = Fake::new().on(
+            Method::Get,
+            "/api?mode=get_cats",
+            200,
+            r#"{"categories":["*","movies"]}"#,
+        );
+        assert_eq!(categories(&fake, &config()).unwrap(), ["*", "movies"]);
     }
 }

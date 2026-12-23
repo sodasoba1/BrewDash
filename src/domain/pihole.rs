@@ -63,6 +63,8 @@ fn login(t: &dyn Transport, c: &ServiceConfig) -> ApiResult<String> {
 }
 
 /// A v6 call with the session added; logs in again once if the session expired.
+const GRAVITY: &str = "/api/action/gravity";
+
 fn v6(
     t: &dyn Transport,
     c: &ServiceConfig,
@@ -81,7 +83,12 @@ fn v6(
         } else {
             format!("{path}{sep}sid={}", query_escape(&sid))
         };
-        let r = t.send(method, c, &full, KeyAuth::None, body).map_err(net)?;
+        let sent = t.send(method, c, &full, KeyAuth::None, body);
+        // A list update keeps running on the Pi-hole after we stop waiting for its log.
+        if path == GRAVITY && matches!(sent, Err(crate::core::http::HttpError::Timeout)) {
+            return Ok(Value::Null);
+        }
+        let r = sent.map_err(net)?;
         if r.status == 401 && attempt == 0 {
             store_sid(c, None);
             continue;
@@ -173,7 +180,7 @@ fn pairs(v: Option<&Value>) -> Vec<(String, i64)> {
                 .collect()
         })
         .unwrap_or_default();
-    out.sort_by(|a, b| b.1.cmp(&a.1));
+    out.sort_by_key(|b| std::cmp::Reverse(b.1));
     out
 }
 
@@ -294,6 +301,22 @@ pub fn set_blocking(
             };
             v5(t, c, &query).map(|_| ())
         }
+    }
+}
+
+/// Downloads the block lists again ("gravity"). Pi-hole 5 has no way to do it from its API.
+pub fn update_lists(t: &dyn Transport, c: &ServiceConfig, version: Version) -> ApiResult<()> {
+    maintain(t, c, version, GRAVITY)
+}
+
+pub fn restart_dns(t: &dyn Transport, c: &ServiceConfig, version: Version) -> ApiResult<()> {
+    maintain(t, c, version, "/api/action/restartdns")
+}
+
+fn maintain(t: &dyn Transport, c: &ServiceConfig, version: Version, path: &str) -> ApiResult<()> {
+    match version {
+        Version::V6 => v6(t, c, Method::Post, path, None).map(|_| ()),
+        Version::V5 => Err("This needs Pi-hole 6 or later".into()),
     }
 }
 

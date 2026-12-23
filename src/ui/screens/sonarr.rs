@@ -75,9 +75,9 @@ impl Sort {
 
 fn badge(s: &Series) -> Option<(String, Color)> {
     if s.episodes > s.episode_files {
-        Some((format!("{} missing", s.episodes - s.episode_files), RED))
+        Some((format!("{} missing", s.episodes - s.episode_files), RED()))
     } else if !s.monitored {
-        Some(("Unmonitored".into(), FAINT))
+        Some(("Unmonitored".into(), FAINT()))
     } else {
         None
     }
@@ -149,7 +149,7 @@ impl Sonarr {
             .collect();
         match self.sort {
             Sort::Title => shown.sort_by(|a, b| a.sort_title.cmp(&b.sort_title)),
-            Sort::Year => shown.sort_by(|a, b| b.year.cmp(&a.year)),
+            Sort::Year => shown.sort_by_key(|s| std::cmp::Reverse(s.year)),
             Sort::Size => shown.sort_by(|a, b| b.size_on_disk.total_cmp(&a.size_on_disk)),
         }
         self.slots = shown
@@ -239,6 +239,18 @@ impl Sonarr {
                         Action::None
                     },
                 ),
+                super::common::arr_command(
+                    APP,
+                    "Search for better quality",
+                    "arrow-up-outline",
+                    "CutoffUnmetEpisodeSearch",
+                ),
+                super::common::arr_command(
+                    APP,
+                    "Check the indexers now",
+                    "cloud-download-outline",
+                    "RssSync",
+                ),
             ],
         )
     }
@@ -254,13 +266,13 @@ pub fn episode_row(
 ) {
     widgets::row(r, rect, focused);
     let (state, color) = if e.has_file {
-        ("Downloaded", ACCENT)
+        ("Downloaded", ACCENT())
     } else if format::parse(&e.air_date_utc).is_some_and(|d| d > now) {
-        ("Not aired", BLUE)
+        ("Not aired", BLUE())
     } else if e.monitored {
-        ("Missing", RED)
+        ("Missing", RED())
     } else {
-        ("Unmonitored", FAINT)
+        ("Unmonitored", FAINT())
     };
     r.rounded(
         Rect::new(rect.x + 24., rect.y + 22., 8., rect.h - 44.),
@@ -279,7 +291,7 @@ pub fn episode_row(
         &title,
         BODY,
         Weight::Semibold,
-        TEXT,
+        TEXT(),
         rect.w - 440.,
     );
     let sub = if show_series {
@@ -294,7 +306,7 @@ pub fn episode_row(
         &sub,
         SMALL,
         Weight::Regular,
-        MUTED,
+        MUTED(),
         rect.w - 440.,
     );
     widgets::text_right(
@@ -313,7 +325,7 @@ pub fn episode_row(
         &format::when(&e.air_date_utc, now),
         19.,
         Weight::Regular,
-        MUTED,
+        MUTED(),
     );
 }
 
@@ -590,7 +602,7 @@ impl Screen for Sonarr {
                 &summary,
                 BODY,
                 Weight::Regular,
-                MUTED,
+                MUTED(),
             );
         }
         let focused = !self.tabs.focused;
@@ -759,7 +771,7 @@ impl SeriesDetail {
     }
 }
 
-const SERIES_BUTTONS: [&str; 4] = ["Search all", "Monitor", "History", "Delete"];
+const SERIES_BUTTONS: [&str; 5] = ["Search all", "Monitor", "Quality", "History", "Delete"];
 
 impl Screen for SeriesDetail {
     fn point(&mut self, hit: crate::ui::Hit, _ctx: &mut Ctx) -> bool {
@@ -824,7 +836,8 @@ impl Screen for SeriesDetail {
                             move |t| arr::set_monitored(t, &config, APP, "series", id, monitored),
                         );
                     }
-                    2 => {
+                    2 => return super::choose::quality(APP, KIND, id, s.quality_profile),
+                    3 => {
                         return Action::Push(Box::new(super::common::TitleHistory::new(
                             APP,
                             id,
@@ -953,10 +966,10 @@ impl Screen for SeriesDetail {
         });
         let mut chips = vec![(
             format!("{} of {} episodes", s.episode_files, s.episodes),
-            if s.complete() { ACCENT } else { ORANGE },
+            if s.complete() { ACCENT() } else { ORANGE() },
         )];
         if s.size_on_disk > 0. {
-            chips.push((format::bytes(s.size_on_disk), MUTED));
+            chips.push((format::bytes(s.size_on_disk), MUTED()));
         }
         if !s.genres.is_empty() {
             chips.push((
@@ -966,7 +979,7 @@ impl Screen for SeriesDetail {
                     .cloned()
                     .collect::<Vec<_>>()
                     .join(" · "),
-                MUTED,
+                MUTED(),
             ));
         }
         // The page scrolls as a whole so long season lists stay reachable.
@@ -1003,6 +1016,7 @@ impl Screen for SeriesDetail {
                         }
                     }
                     "Delete" => ("trash-outline", "Delete".to_owned()),
+                    "Quality" => ("ribbon-outline", "Quality".to_owned()),
                     "History" => ("time-outline", "History".to_owned()),
                     _ => ("search-outline", "Search all".to_owned()),
                 })
@@ -1040,15 +1054,15 @@ impl Screen for SeriesDetail {
                 &name,
                 BODY,
                 Weight::Semibold,
-                TEXT,
+                TEXT(),
             );
             let done = season.episodes > 0 && season.files >= season.episodes;
             let color = if done {
-                ACCENT
+                ACCENT()
             } else if season.monitored {
-                ORANGE
+                ORANGE()
             } else {
-                FAINT
+                FAINT()
             };
             widgets::text(
                 r,
@@ -1062,7 +1076,7 @@ impl Screen for SeriesDetail {
                 ),
                 SMALL,
                 Weight::Regular,
-                MUTED,
+                MUTED(),
             );
             let fraction = if season.episodes > 0 {
                 season.files as f64 / season.episodes as f64
@@ -1083,7 +1097,7 @@ impl Screen for SeriesDetail {
                     "bookmark-outline"
                 },
                 Rect::new(rect.right() - 70., rect.y + 24., 34., 34.),
-                if season.monitored { TEXT } else { FAINT },
+                if season.monitored { TEXT() } else { FAINT() },
             );
         }
         r.pop_clip();
@@ -1170,7 +1184,7 @@ impl Screen for SeasonScreen {
             &self.title,
             BODY,
             Weight::Regular,
-            MUTED,
+            MUTED(),
         );
         let area = Rect::new(CONTENT.x, 220., CONTENT.w, 1080. - 250.);
         if widgets::status(
@@ -1370,7 +1384,7 @@ impl Screen for AddSeries {
             }
             let mut chips = Vec::new();
             if s.id > 0 {
-                chips.push(("In library".to_owned(), ACCENT));
+                chips.push(("In library".to_owned(), ACCENT()));
             }
             if !s.genres.is_empty() {
                 chips.push((
@@ -1380,7 +1394,7 @@ impl Screen for AddSeries {
                         .cloned()
                         .collect::<Vec<_>>()
                         .join(" · "),
-                    MUTED,
+                    MUTED(),
                 ));
             }
             let y = super::radarr::detail_layout(
@@ -1415,7 +1429,7 @@ impl Screen for AddSeries {
             ),
             BODY,
             Weight::Regular,
-            MUTED,
+            MUTED(),
         );
         let area = Rect::new(CONTENT.x, 220., CONTENT.w, 730.);
         if widgets::status(
@@ -1451,7 +1465,7 @@ impl Screen for AddSeries {
                 } else {
                     public_poster(ctx, s.remote_poster.as_deref())
                 },
-                badge: (s.id > 0).then(|| ("In library".to_owned(), ACCENT)),
+                badge: (s.id > 0).then(|| ("In library".to_owned(), ACCENT())),
             })
             .collect();
         poster_grid(

@@ -81,10 +81,8 @@ fn parse_line(line: &str) -> Option<(&str, Labels, f64)> {
     if line.is_empty() || line.starts_with('#') {
         return None;
     }
-    let (name, rest) = match line.find(['{', ' ']) {
-        Some(p) => (&line[..p], &line[p..]),
-        None => return None,
-    };
+    let p = line.find(['{', ' '])?;
+    let (name, rest) = (&line[..p], &line[p..]);
     let mut labels = Vec::new();
     let value_part = if let Some(inner) = rest.strip_prefix('{') {
         let mut chars = inner.char_indices().peekable();

@@ -10,10 +10,10 @@ use crate::ui::{
 
 pub fn state_color(state: &ConnState) -> crate::graphics::renderer::Color {
     match state {
-        ConnState::Connected { .. } => ACCENT,
-        ConnState::Failed(_) => RED,
-        ConnState::Testing => ORANGE,
-        ConnState::NotConfigured => FAINT,
+        ConnState::Connected { .. } => ACCENT(),
+        ConnState::Failed(_) => RED(),
+        ConnState::Testing => ORANGE(),
+        ConnState::NotConfigured => FAINT(),
     }
 }
 
@@ -67,7 +67,7 @@ fn draw_service_row(r: &mut Renderer, ctx: &Ctx, rect: Rect, kind: ServiceKind, 
         r,
         kind_icon(kind),
         Rect::new(rect.x + 30., rect.y + 17., 44., 44.),
-        TEXT,
+        TEXT(),
     );
     widgets::text(
         r,
@@ -76,7 +76,7 @@ fn draw_service_row(r: &mut Renderer, ctx: &Ctx, rect: Rect, kind: ServiceKind, 
         kind.name(),
         H2,
         Weight::Semibold,
-        TEXT,
+        TEXT(),
     );
     let config = ctx.config(kind);
     let address = if config.host.is_empty() {
@@ -91,7 +91,7 @@ fn draw_service_row(r: &mut Renderer, ctx: &Ctx, rect: Rect, kind: ServiceKind, 
         &address,
         SMALL,
         Weight::Regular,
-        MUTED,
+        MUTED(),
         520.,
     );
     let state = &ctx.conn[kind.index()];
@@ -118,10 +118,10 @@ fn scroll_bar(r: &mut Renderer, x: f32, y: f32, view: f32, total: f32, offset: f
     if total <= view {
         return;
     }
-    r.rounded(Rect::new(x, y, 6., view), 3., TRACK);
+    r.rounded(Rect::new(x, y, 6., view), 3., TRACK());
     let h = (view / total * view).max(40.);
     let top = y + offset / (total - view).max(1.) * (view - h);
-    r.rounded(Rect::new(x, top.min(y + view - h), 6., h), 3., TEXT);
+    r.rounded(Rect::new(x, top.min(y + view - h), 6., h), 3., TEXT());
 }
 
 impl SettingsScreen {
@@ -176,11 +176,11 @@ impl SettingsScreen {
             let y = body + n as f32 * DISK_STEP;
             let used = 1. - d.free / d.total.max(1.);
             let color = if used > 0.9 {
-                RED
+                RED()
             } else if used > 0.75 {
-                ORANGE
+                ORANGE()
             } else {
-                ACCENT
+                ACCENT()
             };
             let free = format!(
                 "{} free of {}",
@@ -195,7 +195,7 @@ impl SettingsScreen {
                 &d.path,
                 20.,
                 Weight::Regular,
-                TEXT,
+                TEXT(),
                 rect.w - free_w - 80.,
             );
             widgets::text_right(
@@ -205,7 +205,7 @@ impl SettingsScreen {
                 &free,
                 20.,
                 Weight::Semibold,
-                MUTED,
+                MUTED(),
             );
             widgets::progress(
                 r,
@@ -233,7 +233,7 @@ impl SettingsScreen {
                 &hint,
                 20.,
                 Weight::Semibold,
-                MUTED,
+                MUTED(),
                 rect.w - 60.,
             );
         }
@@ -248,7 +248,7 @@ impl SettingsScreen {
                     "Set up Radarr or Sonarr to see disk space.",
                     SMALL,
                     Weight::Regular,
-                    MUTED,
+                    MUTED(),
                 );
             } else {
                 widgets::status(
@@ -309,17 +309,22 @@ impl Screen for SettingsScreen {
         }
         let services = listed(ctx);
         let n = services.len();
-        let (online, more, phone, about) = (n, n + 1, n + 2, n + 3);
+        let (online, more, phone, look, about) = (n, n + 1, n + 2, n + 3, n + 4);
         self.focus = self.focus.min(about);
         match key {
-            Key::Up if self.focus == about => self.focus = more,
+            Key::Up if self.focus == look || self.focus == about => self.focus = more,
             Key::Up => self.focus = self.focus.saturating_sub(1),
             Key::Down if self.focus < phone => self.focus += 1,
-            Key::Right if self.focus == phone => self.focus = about,
+            Key::Right if self.focus == phone => self.focus = look,
+            Key::Right if self.focus == look => self.focus = about,
             Key::Right if self.disks_max > 0 && ctx.phone.is_none() => self.disks_focus = true,
-            Key::Left if self.focus == about => self.focus = phone,
+            Key::Left if self.focus == about => self.focus = look,
+            Key::Left if self.focus == look => self.focus = phone,
             Key::Left | Key::Back => return Action::FocusRail,
             Key::Ok if self.focus == phone => return Action::StartPhone,
+            Key::Ok if self.focus == look => {
+                return Action::Push(Box::<super::appearance::Appearance>::default());
+            }
             Key::Ok if self.focus == about => {
                 return Action::Push(Box::new(super::about::About));
             }
@@ -344,8 +349,8 @@ impl Screen for SettingsScreen {
         widgets::heading(r, x, TOP, "Settings");
         let services = listed(ctx);
         let n = services.len();
-        self.focus = self.focus.min(n + 3);
-        let (online, more_row, phone_row, about_row) = (n, n + 1, n + 2, n + 3);
+        self.focus = self.focus.min(n + 4);
+        let (online, more_row, phone_row, look_row, about_row) = (n, n + 1, n + 2, n + 3, n + 4);
 
         // The services sit in a window of six rows, always the same size: the rows below it
         // stay at the bottom whatever the number of apps. It scrolls only when the apps do not
@@ -394,7 +399,7 @@ impl Screen for SettingsScreen {
             r,
             "globe-outline",
             Rect::new(accounts.x + 30., accounts.y + 17., 44., 44.),
-            TEXT,
+            TEXT(),
         );
         widgets::text(
             r,
@@ -403,7 +408,7 @@ impl Screen for SettingsScreen {
             "Online lists",
             H2,
             Weight::Semibold,
-            TEXT,
+            TEXT(),
         );
         let linked = [
             if !ctx.settings.tmdb_key.trim().is_empty() {
@@ -428,7 +433,7 @@ impl Screen for SettingsScreen {
             &summary,
             SMALL,
             Weight::Regular,
-            MUTED,
+            MUTED(),
             w - 140.,
         );
         let more = Rect::new(x, accounts.y + ROW_STEP, w, ROW_STEP - 14.);
@@ -438,7 +443,7 @@ impl Screen for SettingsScreen {
             r,
             "grid-outline",
             Rect::new(more.x + 30., more.y + 17., 44., 44.),
-            TEXT,
+            TEXT(),
         );
         widgets::text(
             r,
@@ -447,7 +452,7 @@ impl Screen for SettingsScreen {
             "More services",
             H2,
             Weight::Semibold,
-            TEXT,
+            TEXT(),
         );
         let waiting = waiting(ctx).len();
         let sites = if ctx.settings.sites_enabled {
@@ -466,10 +471,10 @@ impl Screen for SettingsScreen {
             },
             SMALL,
             Weight::Regular,
-            MUTED,
+            MUTED(),
             w - 140.,
         );
-        let phone = Rect::new(x, more.bottom() + 24., 520., 72.);
+        let phone = Rect::new(x, more.bottom() + 24., 420., 72.);
         crate::ui::hit(phone, crate::ui::zone::CONTENT, phone_row);
         widgets::button(
             r,
@@ -479,7 +484,17 @@ impl Screen for SettingsScreen {
             "Set up with your phone",
             self.focus == phone_row && !self.disks_focus,
         );
-        let about = Rect::new(phone.right() + 24., phone.y, 360., phone.h);
+        let look = Rect::new(phone.right() + 24., phone.y, 250., phone.h);
+        crate::ui::hit(look, crate::ui::zone::CONTENT, look_row);
+        widgets::button(
+            r,
+            ctx.icons,
+            look,
+            "sparkles-outline",
+            "Appearance",
+            self.focus == look_row && !self.disks_focus,
+        );
+        let about = Rect::new(look.right() + 24., phone.y, 270., phone.h);
         crate::ui::hit(about, crate::ui::zone::CONTENT, about_row);
         widgets::button(
             r,
@@ -496,7 +511,7 @@ impl Screen for SettingsScreen {
             "Typing on a remote is slow",
             BODY,
             Weight::Semibold,
-            TEXT,
+            TEXT(),
         );
         widgets::paragraph(
             r,
@@ -504,7 +519,7 @@ impl Screen for SettingsScreen {
             phone.bottom() + 62.,
             "Scan the code to open a private page on this TV and paste addresses and keys there. They stay on the TV and show masked.",
             SMALL,
-            MUTED,
+            MUTED(),
             w,
             2,
         );
@@ -515,7 +530,7 @@ impl Screen for SettingsScreen {
             Some(url) => {
                 self.disks_focus = false;
                 let panel = Rect::new(panel_x, ROWS_TOP, panel_w, 680.);
-                r.gradient(panel, RADIUS, CARD_TOP, CARD_BOTTOM);
+                r.gradient(panel, RADIUS, CARD_TOP(), CARD_BOTTOM());
                 widgets::text(
                     r,
                     panel.x + 40.,
@@ -523,7 +538,7 @@ impl Screen for SettingsScreen {
                     "Scan with your phone",
                     H2,
                     Weight::Semibold,
-                    TEXT,
+                    TEXT(),
                 );
                 widgets::qr(
                     r,
@@ -539,7 +554,7 @@ impl Screen for SettingsScreen {
                         line,
                         18.,
                         Weight::Regular,
-                        MUTED,
+                        MUTED(),
                     );
                 }
                 widgets::text(
@@ -549,7 +564,7 @@ impl Screen for SettingsScreen {
                     "The page closes after 15 idle minutes.",
                     18.,
                     Weight::Regular,
-                    FAINT,
+                    FAINT(),
                 );
             }
             None => {
@@ -590,6 +605,13 @@ impl Screen for SettingsScreen {
                                 "Set up with your phone",
                                 "A private page on this TV for typing addresses, keys and sites on your phone.",
                                 "Scan the code that appears here. Keys stay on the TV and show masked; the page closes after 15 idle minutes.",
+                            )
+                        } else if self.focus == look_row {
+                            (
+                                "sparkles-outline",
+                                "Appearance",
+                                "The theme, the accent colour and screen dimming for the whole app.",
+                                "Changes show at once on every screen. Dimming protects OLED panels from burn-in.",
                             )
                         } else {
                             (
@@ -760,15 +782,23 @@ impl ServiceEdit {
             Field::Enabled if ServiceKind::MORE.contains(&kind) => format!(
                 "While on, {name} has its own screen in the menu and a row in Settings. Off hides it without forgetting what you entered here."
             ),
-            Field::Enabled => format!(
-                "Off stops BrewDash using {name} without forgetting what you entered here."
-            ),
+            Field::Enabled => {
+                format!("Off stops BrewDash using {name} without forgetting what you entered here.")
+            }
             Field::Host => {
                 let extra = match kind {
-                    ServiceKind::Sabnzbd => " SABnzbd must listen on 0.0.0.0 (Config > General), not localhost, or the TV cannot reach it.",
-                    ServiceKind::Qbittorrent => " Switch the Web UI on first: Tools > Options > Web UI.",
-                    ServiceKind::Transmission => " Switch remote access on (Preferences > Remote) and allow the TV's address if Transmission keeps a list.",
-                    ServiceKind::Deluge => " Use the Deluge Web UI, and pick a daemon once in its Connection Manager.",
+                    ServiceKind::Sabnzbd => {
+                        " SABnzbd must listen on 0.0.0.0 (Config > General), not localhost, or the TV cannot reach it."
+                    }
+                    ServiceKind::Qbittorrent => {
+                        " Switch the Web UI on first: Tools > Options > Web UI."
+                    }
+                    ServiceKind::Transmission => {
+                        " Switch remote access on (Preferences > Remote) and allow the TV's address if Transmission keeps a list."
+                    }
+                    ServiceKind::Deluge => {
+                        " Use the Deluge Web UI, and pick a daemon once in its Connection Manager."
+                    }
                     _ => "",
                 };
                 format!(
@@ -787,44 +817,12 @@ impl ServiceEdit {
                 "On when {name}, or the proxy in front of it, is reached with https://. Most home setups use plain http."
             ),
             Field::ApiKey => {
-                let source = match kind {
-                    ServiceKind::Sabnzbd => {
-                        "In SABnzbd open Config (the gear) > General > Security and copy the API Key."
-                    }
-                    ServiceKind::Radarr | ServiceKind::Sonarr => {
-                        "Open Settings > General > Security and copy the API Key. It works even when the app asks for a login in the browser."
-                    }
-                    ServiceKind::Prowlarr | ServiceKind::Bazarr => {
-                        "Open Settings > General > Security and copy the API key."
-                    }
-                    ServiceKind::Seerr => "In Seerr open Settings > General and copy the API Key.",
-                    ServiceKind::Pihole => {
-                        "Pi-hole v6: Settings > Web interface / API, create an app password. Pi-hole v5: Settings > API > Show API token. Leave it empty if your Pi-hole has no password."
-                    }
-                    ServiceKind::Tautulli => {
-                        "In Tautulli open Settings > Web Interface > API, make sure the API is enabled and copy the API key."
-                    }
-                    ServiceKind::UptimeKuma => {
-                        "In Uptime Kuma open Settings > API Keys and add a key. Once a key exists, its metrics page accepts only keys. Leave it empty only if Disable Auth is on in Uptime Kuma."
-                    }
-                    ServiceKind::Myspeed => {
-                        "MySpeed has no API key. Leave this empty unless you set a password in MySpeed; then enter that password."
-                    }
-                    _ => "Copy it from the app's settings.",
-                };
+                let source = key_source(kind);
                 format!(
                     "{source} Hold OK to clear it. Long keys are easier to paste on the phone page."
                 )
             }
-            Field::Username | Field::Password if self.login() => match kind {
-                ServiceKind::Nzbget => "NZBGet's Settings > Security: the ControlUsername and ControlPassword (defaults nzbget / tegbzn6789; change them). The Restricted login works too; the Add login cannot read anything. Leave both empty if NZBGet's ControlPassword is empty (no login).".into(),
-                ServiceKind::Qbittorrent => "The username and password of qBittorrent's Web UI (Tools > Options > Web UI). Leave both empty if qBittorrent lets the TV in without a login (Web UI > Bypass authentication for clients in whitelisted IP subnets). Too many wrong tries get the TV banned for a while; BrewDash does not retry.".into(),
-                ServiceKind::Transmission => "Leave both empty if Transmission has no login. Otherwise use the same login as its web interface.".into(),
-                ServiceKind::Deluge => "Deluge has a password only: leave the username empty and enter the Web UI password (the default is deluge; change it).".into(),
-                ServiceKind::Adguard => "The account you sign in to AdGuard Home with. It is sent only to this address. Leave both empty if your AdGuard Home has no users (some routers run it that way).".into(),
-                ServiceKind::Dashdot => "dashdot has no login. Fill these in only if a reverse proxy in front of it asks for one.".into(),
-                _ => format!("The login you use for {name}'s web interface."),
-            },
+            Field::Username | Field::Password if self.login() => login_source(kind),
             Field::Username | Field::Password | Field::ProxyUsername | Field::ProxyPassword => {
                 format!(
                     "Only if a reverse proxy in front of {name} asks for its own login. Leave empty otherwise."
@@ -850,6 +848,56 @@ impl ServiceEdit {
     }
 }
 
+/// Where each app shows its key.
+pub fn key_source(kind: ServiceKind) -> &'static str {
+    match kind {
+        ServiceKind::Sabnzbd => {
+            "In SABnzbd open Config (the gear) > General > Security and copy the API Key."
+        }
+        ServiceKind::Radarr | ServiceKind::Sonarr => {
+            "Open Settings > General > Security and copy the API Key. It works even when the app asks for a login in the browser."
+        }
+        ServiceKind::Prowlarr | ServiceKind::Bazarr => {
+            "Open Settings > General > Security and copy the API key."
+        }
+        ServiceKind::Seerr => "In Seerr open Settings > General and copy the API Key.",
+        ServiceKind::Pihole => {
+            "Pi-hole v6: Settings > Web interface / API, create an app password. Pi-hole v5: Settings > API > Show API token. Leave it empty if your Pi-hole has no password."
+        }
+        ServiceKind::Tautulli => {
+            "In Tautulli open Settings > Web Interface > API, make sure the API is enabled and copy the API key."
+        }
+        ServiceKind::UptimeKuma => {
+            "In Uptime Kuma open Settings > API Keys and add a key. Once a key exists, its metrics page accepts only keys. Leave it empty only if Disable Auth is on in Uptime Kuma."
+        }
+        ServiceKind::Grafana => {
+            "In Grafana open Administration > Users and access > Service accounts, add an account with the Viewer role and create a token for it."
+        }
+        ServiceKind::Technitium => {
+            "In Technitium open Administration > Sessions and create an API token (Technitium 15 or later). Use a user that may view the dashboard and change settings."
+        }
+        ServiceKind::Myspeed => {
+            "MySpeed has no API key. Leave this empty unless you set a password in MySpeed; then enter that password."
+        }
+        _ => "Copy it from the app's settings.",
+    }
+}
+
+/// Which login an app wants.
+pub fn login_source(kind: ServiceKind) -> String {
+    let name = kind.name();
+    match kind {
+                ServiceKind::Nzbget => "NZBGet's Settings > Security: the ControlUsername and ControlPassword (defaults nzbget / tegbzn6789; change them). The Restricted login works too; the Add login cannot read anything. Leave both empty if NZBGet's ControlPassword is empty (no login).".into(),
+                ServiceKind::Qbittorrent => "The username and password of qBittorrent's Web UI (Tools > Options > Web UI). Leave both empty if qBittorrent lets the TV in without a login (Web UI > Bypass authentication for clients in whitelisted IP subnets). Too many wrong tries get the TV banned for a while; BrewDash does not retry.".into(),
+                ServiceKind::Transmission => "Leave both empty if Transmission has no login. Otherwise use the same login as its web interface.".into(),
+                ServiceKind::Deluge => "Deluge has a password only: leave the username empty and enter the Web UI password (the default is deluge; change it).".into(),
+                ServiceKind::Adguard => "The account you sign in to AdGuard Home with. It is sent only to this address. Leave both empty if your AdGuard Home has no users (some routers run it that way).".into(),
+                ServiceKind::Blocky | ServiceKind::Prometheus | ServiceKind::Numa => "This app has no login. Fill these in only if a reverse proxy in front of it asks for one.".into(),
+                ServiceKind::Dashdot => "dashdot has no login. Fill these in only if a reverse proxy in front of it asks for one.".into(),
+                _ => format!("The login you use for {name}'s web interface."),
+            }
+}
+
 impl Screen for ServiceEdit {
     fn point(&mut self, hit: crate::ui::Hit, _ctx: &mut Ctx) -> bool {
         if hit.zone == crate::ui::zone::CONTENT {
@@ -857,6 +905,12 @@ impl Screen for ServiceEdit {
             return true;
         }
         false
+    }
+
+    fn configured(&mut self, kind: ServiceKind, config: &ServiceConfig) {
+        if kind == self.kind {
+            self.draft = config.clone();
+        }
     }
 
     fn update(&mut self, _ctx: &mut Ctx) {
@@ -952,14 +1006,13 @@ impl Screen for ServiceEdit {
                         };
                         let inbox = self.edited.clone();
                         let title = format!("{} · {}", self.kind.name(), self.label(field));
-                        return Action::Push(Box::new(Keyboard::new(
-                            title,
-                            &initial,
-                            move |text, _| {
+                        return Action::Push(Box::new(
+                            Keyboard::new(title, &initial, move |text, _| {
                                 *inbox.borrow_mut() = Some((index, text));
                                 Action::None
-                            },
-                        )));
+                            })
+                            .for_app(self.kind, self.draft.clone()),
+                        ));
                     }
                 }
             }
@@ -1016,7 +1069,7 @@ impl Screen for ServiceEdit {
                 self.label(*field),
                 SMALL,
                 Weight::Regular,
-                MUTED,
+                MUTED(),
             );
             let value = self.value(*field);
             let shown = if value.is_empty() {
@@ -1031,7 +1084,7 @@ impl Screen for ServiceEdit {
                 &shown,
                 BODY,
                 Weight::Semibold,
-                TEXT,
+                TEXT(),
                 560.,
             );
             let hint = self.hint(*field);
@@ -1043,7 +1096,7 @@ impl Screen for ServiceEdit {
                     &hint,
                     19.,
                     Weight::Regular,
-                    FAINT,
+                    FAINT(),
                     530.,
                 );
             }
@@ -1072,12 +1125,12 @@ impl Screen for ServiceEdit {
             side_w,
             110. + lines.len() as f32 * SMALL * 1.4 + 20.,
         );
-        r.gradient(side, RADIUS, CARD_TOP, CARD_BOTTOM);
+        r.gradient(side, RADIUS, CARD_TOP(), CARD_BOTTOM());
         ctx.icons.draw(
             r,
             "information-circle-outline",
             Rect::new(side.x + 30., side.y + 30., 32., 32.),
-            ACCENT,
+            ACCENT(),
         );
         widgets::fitted(
             r,
@@ -1086,7 +1139,7 @@ impl Screen for ServiceEdit {
             label,
             BODY,
             Weight::Semibold,
-            TEXT,
+            TEXT(),
             side.w - 106.,
         );
         for (i, line) in lines.iter().enumerate() {
@@ -1097,7 +1150,7 @@ impl Screen for ServiceEdit {
                 line,
                 SMALL,
                 Weight::Regular,
-                MUTED.mix(TEXT, 0.4),
+                MUTED().mix(TEXT(), 0.4),
             );
         }
     }
@@ -1266,7 +1319,7 @@ impl Screen for AccountsEdit {
             TOP + 86.,
             "Optional. With Seerr set up, the dashboard's trending, popular and upcoming rows come from Seerr; otherwise from TMDB, which uses the app's built-in key when there is one (enter your own to use it instead). Trakt fills most anticipated and needs your own free client ID.",
             BODY,
-            MUTED,
+            MUTED(),
             CONTENT.w,
             2,
         );
@@ -1281,7 +1334,7 @@ impl Screen for AccountsEdit {
                 label,
                 SMALL,
                 Weight::Regular,
-                MUTED,
+                MUTED(),
             );
             let shown = match i {
                 0 => mask(&self.tmdb),
@@ -1305,7 +1358,7 @@ impl Screen for AccountsEdit {
                 &shown,
                 BODY,
                 Weight::Semibold,
-                TEXT,
+                TEXT(),
             );
             widgets::fitted(
                 r,
@@ -1314,7 +1367,7 @@ impl Screen for AccountsEdit {
                 hint,
                 19.,
                 Weight::Regular,
-                FAINT,
+                FAINT(),
                 670.,
             );
         }
@@ -1346,7 +1399,7 @@ impl Screen for AccountsEdit {
     }
 }
 
-fn kind_icon(kind: ServiceKind) -> &'static str {
+pub fn kind_icon(kind: ServiceKind) -> &'static str {
     match kind {
         ServiceKind::Sabnzbd | ServiceKind::Nzbget => "cloud-download-outline",
         ServiceKind::Radarr => "film-outline",
@@ -1363,6 +1416,11 @@ fn kind_icon(kind: ServiceKind) -> &'static str {
         ServiceKind::Dashdot => "server-outline",
         ServiceKind::Myspeed => "speedometer-outline",
         ServiceKind::Adguard => "shield-outline",
+        ServiceKind::Technitium => "layers-outline",
+        ServiceKind::Blocky => "shield-outline",
+        ServiceKind::Prometheus => "flame-outline",
+        ServiceKind::Grafana => "grid-outline",
+        ServiceKind::Numa => "globe-outline",
     }
 }
 
@@ -1430,6 +1488,26 @@ fn about_service(kind: ServiceKind) -> (&'static str, &'static str) {
             "A speed test tool that tests your internet connection on a schedule and keeps the results.",
             "The latest result, a chart of recent tests and averages, with buttons to run a test now and to pause or resume the schedule.",
         ),
+        ServiceKind::Blocky => (
+            "A DNS proxy and ad blocker for your network.",
+            "Whether blocking is on, the last day's queries, top domains, blocked domains and devices, and buttons to enable blocking, pause it, refresh the lists and flush the cache.",
+        ),
+        ServiceKind::Prometheus => (
+            "A monitoring system that collects metrics from your servers and services.",
+            "How many scrape targets are up, which are down, and which alerts are firing. A button reloads the configuration if Prometheus allows it.",
+        ),
+        ServiceKind::Grafana => (
+            "Dashboards for metrics and logs.",
+            "Its version and database state, your dashboards and your data sources. Read-only.",
+        ),
+        ServiceKind::Numa => (
+            "A DNS resolver with blocking.",
+            "Queries, blocked and cached answers, how many domains are listed, and buttons to switch blocking on or off, pause it and clear the cache.",
+        ),
+        ServiceKind::Technitium => (
+            "A DNS server with ad and tracker blocking, run on your own network.",
+            "The last day's queries, blocked share and clients, top domains and devices, and pausing the block lists for a while.",
+        ),
         ServiceKind::Adguard => (
             "A network-wide ad and tracker blocker that works as your DNS server.",
             "Today's queries, blocked share and response time, the last 24 hours, top domains and devices, and pausing or turning off protection.",
@@ -1457,11 +1535,11 @@ fn info_panel(
     status: &[String],
     footer: &str,
 ) {
-    r.gradient(panel, RADIUS, CARD_TOP, CARD_BOTTOM);
+    r.gradient(panel, RADIUS, CARD_TOP(), CARD_BOTTOM());
     let px = panel.x + 40.;
     let pw = panel.w - 80.;
     ctx.icons
-        .draw(r, icon, Rect::new(px, panel.y + 40., 56., 56.), TEXT);
+        .draw(r, icon, Rect::new(px, panel.y + 40., 56., 56.), TEXT());
     widgets::fitted(
         r,
         px + 80.,
@@ -1469,7 +1547,7 @@ fn info_panel(
         title,
         H2,
         Weight::Semibold,
-        TEXT,
+        TEXT(),
         pw - 80.,
     );
     widgets::fitted(
@@ -1479,26 +1557,26 @@ fn info_panel(
         subtitle,
         SMALL,
         Weight::Regular,
-        MUTED,
+        MUTED(),
         pw - 80.,
     );
     let mut y = panel.y + 140.;
-    widgets::text(r, px, y, "What it is", SMALL, Weight::Semibold, ACCENT);
+    widgets::text(r, px, y, "What it is", SMALL, Weight::Semibold, ACCENT());
     y += 38.;
-    y += widgets::paragraph(r, px, y, what, BODY, TEXT, pw, 4) + 24.;
-    widgets::text(r, px, y, "In BrewDash", SMALL, Weight::Semibold, ACCENT);
+    y += widgets::paragraph(r, px, y, what, BODY, TEXT(), pw, 4) + 24.;
+    widgets::text(r, px, y, "In BrewDash", SMALL, Weight::Semibold, ACCENT());
     y += 38.;
-    y += widgets::paragraph(r, px, y, shows, BODY, TEXT, pw, 7) + 24.;
+    y += widgets::paragraph(r, px, y, shows, BODY, TEXT(), pw, 7) + 24.;
     if !status.is_empty() {
-        widgets::text(r, px, y, "Status", SMALL, Weight::Semibold, ACCENT);
+        widgets::text(r, px, y, "Status", SMALL, Weight::Semibold, ACCENT());
         y += 38.;
         for (i, line) in status.iter().enumerate() {
-            let color = if i == 0 { TEXT } else { MUTED };
+            let color = if i == 0 { TEXT() } else { MUTED() };
             widgets::fitted(r, px, y, line, BODY, Weight::Regular, color, pw);
             y += 40.;
         }
     }
-    widgets::paragraph(r, px, panel.bottom() - 84., footer, SMALL, FAINT, pw, 2);
+    widgets::paragraph(r, px, panel.bottom() - 84., footer, SMALL, FAINT(), pw, 2);
 }
 
 /// The info panel for one service.
@@ -1600,7 +1678,7 @@ impl Screen for MoreServices {
             "Apps not in use. Once enabled, an app moves to the Settings list and the menu.",
             BODY,
             Weight::Regular,
-            MUTED,
+            MUTED(),
         );
         let list = extras(ctx);
         self.focus = self.focus.min(list.len() - 1);
@@ -1624,7 +1702,7 @@ impl Screen for MoreServices {
                         r,
                         "globe-outline",
                         Rect::new(rect.x + 30., rect.y + 17., 44., 44.),
-                        TEXT,
+                        TEXT(),
                     );
                     widgets::text(
                         r,
@@ -1633,7 +1711,7 @@ impl Screen for MoreServices {
                         "My sites",
                         H2,
                         Weight::Semibold,
-                        TEXT,
+                        TEXT(),
                     );
                     widgets::fitted(
                         r,
@@ -1642,13 +1720,13 @@ impl Screen for MoreServices {
                         "Your own pages on the network · OK switches it on or off",
                         SMALL,
                         Weight::Regular,
-                        MUTED,
+                        MUTED(),
                         520.,
                     );
                     let (label, color) = if sites_on {
-                        ("On", ACCENT)
+                        ("On", ACCENT())
                     } else {
-                        ("Off", MUTED)
+                        ("Off", MUTED())
                     };
                     r.rounded(
                         Rect::new(rect.right() - 330., rect.y + 31., 16., 16.),

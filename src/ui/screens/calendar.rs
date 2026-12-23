@@ -215,7 +215,7 @@ impl Screen for Calendar {
             label,
             SMALL,
             Weight::Regular,
-            MUTED,
+            MUTED(),
         );
         let area = Rect::new(CONTENT.x, 170., CONTENT.w, 1080. - 200.);
         let none = !ctx.configured(ServiceKind::Sonarr) && !ctx.configured(ServiceKind::Radarr);
@@ -262,7 +262,7 @@ impl Screen for Calendar {
                 error,
                 SMALL,
                 Weight::Regular,
-                RED,
+                RED(),
                 900.,
             );
         }
@@ -299,7 +299,7 @@ impl Screen for Calendar {
                         &name,
                         BODY,
                         Weight::Semibold,
-                        if days == 0 { ACCENT } else { TEXT },
+                        if days == 0 { ACCENT() } else { TEXT() },
                     );
                     widgets::text(
                         r,
@@ -308,15 +308,15 @@ impl Screen for Calendar {
                         &format::short_date(day),
                         SMALL,
                         Weight::Regular,
-                        MUTED,
+                        MUTED(),
                     );
                 }
                 let row = Rect::new(rect.x + 200., rect.y, rect.w - 200., rect.h);
                 widgets::row(r, row, focused);
                 let art = Rect::new(row.x + 14., row.y + 10., 64., row.h - 20.);
                 match posters[i] {
-                    Some(t) => r.image(t, art, 8., TEXT),
-                    None => r.rounded(art, 8., PANEL_HI),
+                    Some(t) => r.image(t, art, 8., PICTURE),
+                    None => r.rounded(art, 8., PANEL_HI()),
                 }
                 widgets::fitted(
                     r,
@@ -325,7 +325,7 @@ impl Screen for Calendar {
                     &e.title,
                     BODY,
                     Weight::Semibold,
-                    TEXT,
+                    TEXT(),
                     row.w - 480.,
                 );
                 widgets::fitted(
@@ -335,18 +335,18 @@ impl Screen for Calendar {
                     &e.detail,
                     SMALL,
                     Weight::Regular,
-                    MUTED,
+                    MUTED(),
                     row.w - 480.,
                 );
                 let clock = at
                     .map(|d| format!("{:02}:{:02}", d.hour(), d.minute()))
                     .unwrap_or_default();
                 let (state, color) = if e.has_file {
-                    ("Downloaded", ACCENT)
+                    ("Downloaded", ACCENT())
                 } else if e.app == Arr::Radarr {
-                    ("Movie", BLUE)
+                    ("Movie", BLUE())
                 } else {
-                    ("Episode", ORANGE)
+                    ("Episode", ORANGE())
                 };
                 let right = if e.app == Arr::Sonarr {
                     clock
@@ -369,7 +369,7 @@ impl Screen for Calendar {
                     &right,
                     19.,
                     Weight::Regular,
-                    MUTED,
+                    MUTED(),
                 );
             },
         );

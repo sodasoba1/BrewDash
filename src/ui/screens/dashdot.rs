@@ -4,7 +4,7 @@ use super::common::{not_set_up, not_set_up_key};
 use super::stats;
 use crate::core::config::ServiceKind;
 use crate::domain::dashdot::{self, Info, Load};
-use crate::graphics::renderer::{Color, Rect, Renderer, Weight};
+use crate::graphics::renderer::{Rect, Renderer, Weight};
 use crate::ui::{Action, Ctx, Key, Screen, format, jobs::Loader, theme::*, widgets};
 
 const KIND: ServiceKind = ServiceKind::Dashdot;
@@ -91,8 +91,8 @@ impl Screen for Dashdot {
         };
         let info = self.info.data.clone().unwrap_or_default();
         let (label, color) = match &self.load.error {
-            Some(_) => ("Not reachable", RED),
-            None => ("Live", ACCENT),
+            Some(_) => ("Not reachable", RED()),
+            None => ("Live", ACCENT()),
         };
         let left = stats::pill(r, label, color);
         let up = (info.uptime > 0).then(|| format!("up {}", format::uptime(info.uptime)));
@@ -112,7 +112,7 @@ impl Screen for Dashdot {
             &about,
             SMALL,
             Weight::Regular,
-            FAINT,
+            FAINT(),
             (left - CONTENT.x - 340.).max(200.),
         );
 
@@ -150,7 +150,7 @@ impl Screen for Dashdot {
             &value,
             H2,
             Weight::Semibold,
-            BLUE,
+            BLUE(),
         );
         if let Some(temp) = load.temp {
             let x = rect.x + 30. + r.measure(&value, H2, Weight::Semibold) + 30.;
@@ -161,7 +161,7 @@ impl Screen for Dashdot {
                 &format!("{temp:.0}°C"),
                 BODY,
                 Weight::Semibold,
-                ORANGE,
+                ORANGE(),
             );
         }
         let cores = if info.threads > 0 {
@@ -176,9 +176,9 @@ impl Screen for Dashdot {
             &cores,
             SMALL,
             weight,
-            MUTED,
+            MUTED(),
         );
-        stats::area_chart(r, chart(rect, body), &self.cpu, Some(100.), BLUE);
+        stats::area_chart(r, chart(rect, body), &self.cpu, Some(100.), BLUE());
 
         // Memory
         let rect = cell(1., 0.);
@@ -198,13 +198,21 @@ impl Screen for Dashdot {
             &used,
             H2,
             Weight::Semibold,
-            ACCENT,
+            ACCENT(),
         );
         if info.ram_total > 0. {
             let of = format!("of {}", format::bytes(info.ram_total));
-            widgets::text_right(r, rect.right() - 30., body + 2., &of, SMALL, weight, MUTED);
+            widgets::text_right(
+                r,
+                rect.right() - 30.,
+                body + 2.,
+                &of,
+                SMALL,
+                weight,
+                MUTED(),
+            );
         }
-        stats::area_chart(r, chart(rect, body), &self.ram, Some(100.), ACCENT);
+        stats::area_chart(r, chart(rect, body), &self.ram, Some(100.), ACCENT());
 
         // Storage: no history, a gauge per the total.
         let rect = cell(0., 1.);
@@ -224,11 +232,19 @@ impl Screen for Dashdot {
             &used,
             H2,
             Weight::Semibold,
-            ORANGE,
+            ORANGE(),
         );
         if info.storage_total > 0. {
             let of = format!("of {}", format::bytes(info.storage_total));
-            widgets::text_right(r, rect.right() - 30., body + 2., &of, SMALL, weight, MUTED);
+            widgets::text_right(
+                r,
+                rect.right() - 30.,
+                body + 2.,
+                &of,
+                SMALL,
+                weight,
+                MUTED(),
+            );
         }
         // Every drive on its own line.
         let drive_area = Rect::new(
@@ -252,7 +268,7 @@ impl Screen for Dashdot {
                 &d.name,
                 fraction,
                 &value,
-                ORANGE,
+                ORANGE(),
             );
         }
 
@@ -275,7 +291,7 @@ impl Screen for Dashdot {
             &format!("↓ {down}"),
             BODY,
             Weight::Semibold,
-            BLUE,
+            BLUE(),
         );
         widgets::text_right(
             r,
@@ -284,11 +300,11 @@ impl Screen for Dashdot {
             &format!("↑ {up}"),
             BODY,
             Weight::Semibold,
-            ACCENT,
+            ACCENT(),
         );
         let area = chart(rect, body);
         let peak = self.down.iter().chain(&self.up).copied().fold(1., f64::max);
-        stats::area_chart(r, area, &self.down, Some(peak), BLUE as Color);
-        stats::area_chart(r, area, &self.up, Some(peak), ACCENT);
+        stats::area_chart(r, area, &self.down, Some(peak), BLUE());
+        stats::area_chart(r, area, &self.up, Some(peak), ACCENT());
     }
 }

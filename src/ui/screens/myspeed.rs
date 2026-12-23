@@ -125,11 +125,11 @@ impl Screen for Myspeed {
             return;
         };
         let (label, color) = if o.running {
-            ("Testing now", BLUE)
+            ("Testing now", BLUE())
         } else if o.paused {
-            ("Schedule paused", ORANGE)
+            ("Schedule paused", ORANGE())
         } else {
-            ("Scheduled", ACCENT)
+            ("Scheduled", ACCENT())
         };
         stats::pill(r, label, color);
         if let Some(error) = &self.data.error {
@@ -140,7 +140,7 @@ impl Screen for Myspeed {
                 error,
                 SMALL,
                 Weight::Regular,
-                RED,
+                RED(),
                 800.,
             );
         }
@@ -154,19 +154,23 @@ impl Screen for Myspeed {
                 (
                     latest.map_or_else(dash, |t| mbps(t.download)),
                     "Download",
-                    BLUE,
+                    BLUE(),
                 ),
                 (
                     latest.map_or_else(dash, |t| mbps(t.upload)),
                     "Upload",
-                    ACCENT,
+                    ACCENT(),
                 ),
                 (
                     latest.map_or_else(dash, |t| format!("{:.0} ms", t.ping)),
                     "Ping",
-                    TEXT,
+                    TEXT(),
                 ),
-                (latest.map_or_else(dash, |t| clock(t.at)), "Last test", TEXT),
+                (
+                    latest.map_or_else(dash, |t| clock(t.at)),
+                    "Last test",
+                    TEXT(),
+                ),
             ],
         );
         let buttons = self.buttons();
@@ -189,7 +193,7 @@ impl Screen for Myspeed {
             "upload",
             SMALL,
             Weight::Regular,
-            ACCENT,
+            ACCENT(),
         );
         widgets::text_right(
             r,
@@ -198,7 +202,7 @@ impl Screen for Myspeed {
             "download",
             SMALL,
             Weight::Regular,
-            BLUE,
+            BLUE(),
         );
         // Oldest first, failed tests left out.
         let ok: Vec<&myspeed::Test> = o
@@ -218,8 +222,8 @@ impl Screen for Myspeed {
                 card.bottom() - body - 40.,
             ),
             &[
-                (BLUE.alpha(0.8), ok.iter().map(|t| t.download).collect()),
-                (ACCENT, ok.iter().map(|t| t.upload).collect()),
+                (BLUE().alpha(0.8), ok.iter().map(|t| t.download).collect()),
+                (ACCENT(), ok.iter().map(|t| t.upload).collect()),
             ],
             grow,
             |i| {
@@ -236,7 +240,7 @@ impl Screen for Myspeed {
                 "No finished tests yet",
                 BODY,
                 Weight::Regular,
-                MUTED,
+                MUTED(),
             );
         }
 
@@ -271,8 +275,24 @@ impl Screen for Myspeed {
         ];
         for (i, (name, value, note)) in rows.iter().enumerate() {
             let y = at - 6. + i as f32 * 62.;
-            widgets::text(r, averages.x + 30., y, name, SMALL, Weight::Regular, MUTED);
-            widgets::text(r, averages.x + 190., y, value, BODY, Weight::Semibold, TEXT);
+            widgets::text(
+                r,
+                averages.x + 30.,
+                y,
+                name,
+                SMALL,
+                Weight::Regular,
+                MUTED(),
+            );
+            widgets::text(
+                r,
+                averages.x + 190.,
+                y,
+                value,
+                BODY,
+                Weight::Semibold,
+                TEXT(),
+            );
             widgets::text_right(
                 r,
                 averages.right() - 30.,
@@ -280,7 +300,7 @@ impl Screen for Myspeed {
                 note,
                 SMALL,
                 Weight::Regular,
-                FAINT,
+                FAINT(),
             );
         }
 
@@ -302,7 +322,7 @@ impl Screen for Myspeed {
                 &clock(t.at),
                 SMALL,
                 Weight::Regular,
-                MUTED,
+                MUTED(),
             );
             if t.error.is_empty() {
                 widgets::text(
@@ -315,7 +335,7 @@ impl Screen for Myspeed {
                     ),
                     SMALL,
                     Weight::Regular,
-                    TEXT,
+                    TEXT(),
                 );
             } else {
                 widgets::fitted(
@@ -325,7 +345,7 @@ impl Screen for Myspeed {
                     "Failed",
                     SMALL,
                     Weight::Regular,
-                    RED,
+                    RED(),
                     w - 260.,
                 );
             }
@@ -337,7 +357,7 @@ impl Screen for Myspeed {
                     "manual",
                     SMALL,
                     Weight::Regular,
-                    FAINT,
+                    FAINT(),
                 );
             }
         }

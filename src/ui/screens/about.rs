@@ -53,7 +53,7 @@ impl Screen for About {
         // The app's own mark comes first and is larger than any third-party logo.
         let top = 190.;
         ctx.icons
-            .draw(r, "app", Rect::new(x, top, 112., 112.), TEXT);
+            .draw(r, "app", Rect::new(x, top, 112., 112.), TEXT());
         widgets::text(
             r,
             x + 140.,
@@ -61,7 +61,7 @@ impl Screen for About {
             "BrewDash",
             TITLE,
             Weight::Semibold,
-            TEXT,
+            TEXT(),
         );
         widgets::text(
             r,
@@ -70,14 +70,14 @@ impl Screen for About {
             &format!("Version {} · Apache License 2.0", env!("CARGO_PKG_VERSION")),
             BODY,
             Weight::Regular,
-            MUTED,
+            MUTED(),
         );
 
         let mut y = top + 170.;
-        widgets::text(r, x, y, "Data sources", H2, Weight::Semibold, TEXT);
+        widgets::text(r, x, y, "Data sources", H2, Weight::Semibold, TEXT());
         y += 60.;
         let panel = Rect::new(x, y, w, 150.);
-        r.rounded(panel, RADIUS, PANEL);
+        r.rounded(panel, RADIUS, PANEL());
         let logo_h = 34.;
         ctx.icons.draw(
             r,
@@ -88,7 +88,7 @@ impl Screen for About {
                 logo_h * TMDB_LOGO_ASPECT,
                 logo_h,
             ),
-            TEXT,
+            PICTURE,
         );
         widgets::text(
             r,
@@ -97,7 +97,7 @@ impl Screen for About {
             TMDB_NOTICE,
             BODY,
             Weight::Regular,
-            TEXT,
+            TEXT(),
         );
         widgets::text_right(
             r,
@@ -106,17 +106,26 @@ impl Screen for About {
             "Trending, popular and upcoming rows, age ratings",
             SMALL,
             Weight::Regular,
-            MUTED,
+            MUTED(),
         );
         y = panel.bottom() + 30.;
         for (name, line) in SOURCES {
-            widgets::text(r, x, y, name, BODY, Weight::Semibold, TEXT);
-            widgets::fitted(r, x + 230., y, line, BODY, Weight::Regular, MUTED, w - 230.);
+            widgets::text(r, x, y, name, BODY, Weight::Semibold, TEXT());
+            widgets::fitted(
+                r,
+                x + 230.,
+                y,
+                line,
+                BODY,
+                Weight::Regular,
+                MUTED(),
+                w - 230.,
+            );
             y += 48.;
         }
 
         y += 30.;
-        widgets::text(r, x, y, "Open source", H2, Weight::Semibold, TEXT);
+        widgets::text(r, x, y, "Open source", H2, Weight::Semibold, TEXT());
         y += 56.;
         // The only focusable thing on the page, so it is always focused.
         let row = Rect::new(x, y - 8., w, 76.);
@@ -126,7 +135,7 @@ impl Screen for About {
             r,
             "ribbon-outline",
             Rect::new(row.x + 28., row.y + 22., 32., 32.),
-            TEXT,
+            TEXT(),
         );
         widgets::text(
             r,
@@ -135,7 +144,7 @@ impl Screen for About {
             "Open-source licences",
             BODY,
             Weight::Semibold,
-            TEXT,
+            TEXT(),
         );
         let label_end = row.x + 80. + r.measure("Open-source licences", BODY, Weight::Semibold);
         let summary = super::licences::summary();
@@ -148,21 +157,21 @@ impl Screen for About {
             &summary,
             SMALL,
             Weight::Regular,
-            MUTED,
+            MUTED(),
         );
         ctx.icons.draw(
             r,
             "chevron-forward-outline",
             Rect::new(row.right() - 60., row.y + 22., 32., 32.),
-            TEXT,
+            TEXT(),
         );
         widgets::paragraph(
             r,
             x,
             1080. - 100.,
-            "Not affiliated with SABnzbd, NZBGet, qBittorrent, Transmission, Deluge, Radarr, Sonarr, Prowlarr, Bazarr, Seerr, Tautulli, Uptime Kuma, dashdot, MySpeed, AdGuard Home, Pi-hole, TMDB, Trakt, TVmaze, AniList or LG; their names belong to their owners. OK opens the licences, Back closes this page.",
+            "Not affiliated with SABnzbd, NZBGet, qBittorrent, Transmission, Deluge, Radarr, Sonarr, Prowlarr, Bazarr, Seerr, Tautulli, Uptime Kuma, dashdot, MySpeed, AdGuard Home, Technitium DNS Server, Blocky, Prometheus, Grafana, Numa, Pi-hole, TMDB, Trakt, TVmaze, AniList or LG; their names belong to their owners. OK opens the licences, Back closes this page.",
             SMALL,
-            FAINT,
+            FAINT(),
             w,
             2,
         );

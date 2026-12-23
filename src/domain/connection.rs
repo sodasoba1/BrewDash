@@ -84,6 +84,17 @@ pub fn test(t: &dyn Transport, kind: ServiceKind, config: &ServiceConfig) -> Con
         ServiceKind::Transmission => super::transmission::test(t, config),
         ServiceKind::Deluge => super::deluge::test(t, config),
         ServiceKind::UptimeKuma => super::uptimekuma::test(t, config),
+        ServiceKind::Technitium => super::technitium::test(t, config)
+            .map(|version| ConnState::Connected { version, api: None }),
+        ServiceKind::Blocky => super::blocky::test(t, config)
+            .map(|version| ConnState::Connected { version, api: None }),
+        ServiceKind::Prometheus => super::prometheus::test(t, config)
+            .map(|version| ConnState::Connected { version, api: None }),
+        ServiceKind::Grafana => super::grafana::test(t, config)
+            .map(|version| ConnState::Connected { version, api: None }),
+        ServiceKind::Numa => {
+            super::numa::test(t, config).map(|version| ConnState::Connected { version, api: None })
+        }
         ServiceKind::Adguard => super::adguard::test(t, config)
             .map(|version| ConnState::Connected { version, api: None }),
         ServiceKind::Myspeed => super::myspeed::test(t, config)

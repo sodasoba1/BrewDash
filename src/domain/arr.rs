@@ -415,6 +415,22 @@ pub fn set_monitored(
     send(t, c, app, Method::Put, &path, Some(&item)).map(|_| ())
 }
 
+/// Changes the quality profile of one movie or series. Files already there stay as they are.
+pub fn set_quality(
+    t: &dyn Transport,
+    c: &ServiceConfig,
+    app: Arr,
+    id: i64,
+    profile: i64,
+) -> ApiResult<()> {
+    let (path, ids) = match app {
+        Arr::Radarr => ("/api/v3/movie/editor", "movieIds"),
+        Arr::Sonarr => ("/api/v3/series/editor", "seriesIds"),
+    };
+    let body = serde_json::json!({ ids: [id], "qualityProfileId": profile });
+    send(t, c, app, Method::Put, path, Some(&body)).map(|_| ())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -508,5 +524,17 @@ mod tests {
         assert_eq!(r[0].guid, "b");
         assert_eq!(r[0].seeders, Some(4));
         assert_eq!(r[1].rejections, ["Size"]);
+    }
+
+    #[test]
+    fn quality_changes_go_through_the_editor() {
+        for (app, path) in [
+            (Arr::Radarr, "/api/v3/movie/editor"),
+            (Arr::Sonarr, "/api/v3/series/editor"),
+        ] {
+            let fake = Fake::new().on(Method::Put, path, 202, "[]");
+            set_quality(&fake, &config(), app, 7, 4).unwrap();
+            assert!(fake.called(Method::Put, path).is_some());
+        }
     }
 }

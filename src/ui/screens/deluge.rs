@@ -1,12 +1,112 @@
-//! Deluge: transfer speeds, torrents still downloading and completed ones. Read-only.
-use super::common::{not_set_up, not_set_up_key};
+//! Deluge: transfer speeds, torrents still downloading and completed ones; pause, resume and
+//! remove torrents.
+use super::common::{not_set_up, not_set_up_key, run_action};
 use crate::core::config::ServiceKind;
 use crate::domain::deluge::{self, Overview, Torrent};
 use crate::graphics::renderer::{Color, Rect, Renderer, Weight};
-use crate::ui::{Action, Ctx, Hit, Key, Screen, format, jobs::Loader, theme::*, widgets, zone};
+use crate::ui::{
+    Action, Ctx, Hit, Key, Screen, format,
+    jobs::Loader,
+    menu::{Item, Menu},
+    theme::*,
+    widgets, zone,
+};
 
 const KIND: ServiceKind = ServiceKind::Deluge;
 const ROW: f32 = 76.;
+
+fn options_menu(limit: u64) -> Menu {
+    Menu::new(
+        "Deluge options",
+        vec![
+            Item::new("Pause all", "pause", |ctx| {
+                run_action(ctx, KIND, "Paused all torrents", |t, c| {
+                    deluge::pause(t, c, None)
+                })
+            }),
+            Item::new("Resume all", "play", |ctx| {
+                run_action(ctx, KIND, "Resumed all torrents", |t, c| {
+                    deluge::resume(t, c, None)
+                })
+            }),
+            super::common::limit_item(KIND, limit, deluge::set_download_limit),
+        ],
+    )
+}
+
+/// One torrent: pause or resume, and remove (always asks first).
+fn torrent_menu(t: &Torrent) -> Menu {
+    let (id, name) = (t.id.clone(), t.name.clone());
+    let mut items = Vec::new();
+    let h = id.clone();
+    if t.state == "Paused" {
+        items.push(Item::new("Resume", "play", move |ctx| {
+            run_action(ctx, KIND, "Torrent resumed", move |t, c| {
+                deluge::resume(t, c, Some(&h))
+            })
+        }));
+    } else {
+        items.push(Item::new("Pause", "pause", move |ctx| {
+            run_action(ctx, KIND, "Torrent paused", move |t, c| {
+                deluge::pause(t, c, Some(&h))
+            })
+        }));
+    }
+    for (label, icon, done, act) in [
+        (
+            "Move to the top",
+            "arrow-up-outline",
+            "Moved to the top",
+            deluge::TorrentAct::Top,
+        ),
+        (
+            "Move to the bottom",
+            "arrow-down-outline",
+            "Moved to the bottom",
+            deluge::TorrentAct::Bottom,
+        ),
+        (
+            "Ask the trackers again",
+            "refresh-outline",
+            "Asked the trackers again",
+            deluge::TorrentAct::Reannounce,
+        ),
+        (
+            "Check the files",
+            "checkmark-circle-outline",
+            "Checking the files",
+            deluge::TorrentAct::Recheck,
+        ),
+    ] {
+        let h = id.clone();
+        items.push(Item::new(label, icon, move |ctx| {
+            run_action(ctx, KIND, done, move |t, c| deluge::act(t, c, act, &h))
+        }));
+    }
+    for (label, data) in [
+        ("Remove, keep files", false),
+        ("Remove and delete files", true),
+    ] {
+        let (h, n) = (id.clone(), name.clone());
+        items.push(Item::new(label, "trash-outline", move |_| {
+            let h = h.clone();
+            Action::Push(Box::new(Menu::confirm(
+                format!("Remove {n}?"),
+                label,
+                move |ctx| {
+                    run_action(ctx, KIND, "Torrent removed", move |t, c| {
+                        deluge::remove(t, c, &h, data)
+                    })
+                },
+            )))
+        }));
+    }
+    Menu::new(t.name.clone(), items).subtitle(format!(
+        "{} · {:.0}%",
+        deluge::state_label(&t.state),
+        t.progress * 100.
+    ))
+}
 
 pub fn load(ctx: &mut Ctx, loader: &mut Loader<Overview>, every: f64) {
     loader.poll(ctx.jobs);
@@ -22,15 +122,15 @@ pub fn status_label(o: &Overview) -> (String, Color) {
     if s.dl_speed > 0 {
         (
             format!("Downloading · {}", format::speed(s.dl_speed as f64)),
-            ACCENT,
+            ACCENT(),
         )
     } else if s.up_speed > 0 {
         (
             format!("Seeding · {}", format::speed(s.up_speed as f64)),
-            ACCENT,
+            ACCENT(),
         )
     } else {
-        ("Idle".into(), MUTED)
+        ("Idle".into(), MUTED())
     }
 }
 
@@ -57,6 +157,7 @@ pub struct Deluge {
     /// 0 = downloading, 1 = completed.
     list: usize,
     offset: [usize; 2],
+    scroll: [widgets::Scroll; 2],
 }
 
 fn split(o: &Overview) -> (Vec<&Torrent>, Vec<&Torrent>) {
@@ -81,6 +182,12 @@ impl Screen for Deluge {
         if !ctx.configured(KIND) {
             return hit.zone == zone::BUTTONS;
         }
+        let list = usize::from(hit.zone.wrapping_sub(zone::ROWS));
+        if list < 2 && hit.index < self.len(list) {
+            self.list = list;
+            self.offset[list] = hit.index;
+            return true;
+        }
         false
     }
 
@@ -93,6 +200,21 @@ impl Screen for Deluge {
             Key::Left => self.list = 0,
             Key::Right => self.list = 1,
             Key::Back => return Action::FocusRail,
+            Key::Menu => {
+                let limit = self.data.data.as_ref().map_or(0, |o| o.stats.dl_limit);
+                return Action::Push(Box::new(options_menu(limit)));
+            }
+            Key::Ok => {
+                let torrent = self.data.data.as_ref().and_then(|o| {
+                    let (active, done) = split(o);
+                    let items = if self.list == 0 { active } else { done };
+                    let at = self.offset[self.list].min(items.len().saturating_sub(1));
+                    items.get(at).map(|t| (*t).clone())
+                });
+                if let Some(t) = torrent {
+                    return Action::Push(Box::new(torrent_menu(&t)));
+                }
+            }
             Key::Up => self.offset[self.list] = self.offset[self.list].saturating_sub(1),
             Key::Down => {
                 let last = self.len(self.list).saturating_sub(1);
@@ -148,7 +270,7 @@ impl Screen for Deluge {
                 &format!("v{}", o.version.trim_start_matches('v')),
                 SMALL,
                 Weight::Regular,
-                FAINT,
+                FAINT(),
             );
         }
         if let Some(error) = &self.data.error {
@@ -159,7 +281,7 @@ impl Screen for Deluge {
                 error,
                 SMALL,
                 Weight::Regular,
-                RED,
+                RED(),
                 840.,
             );
         }
@@ -168,21 +290,21 @@ impl Screen for Deluge {
         let (active, done) = split(&o);
         let problems = o.torrents.iter().filter(|x| x.problem()).count();
         let tiles = [
-            (format::speed(t.dl_speed as f64), "Download speed", TEXT),
-            (format::speed(t.up_speed as f64), "Upload speed", TEXT),
-            (active.len().to_string(), "Downloading", TEXT),
-            (done.len().to_string(), "Completed", TEXT),
+            (format::speed(t.dl_speed as f64), "Download speed", TEXT()),
+            (format::speed(t.up_speed as f64), "Upload speed", TEXT()),
+            (active.len().to_string(), "Downloading", TEXT()),
+            (done.len().to_string(), "Completed", TEXT()),
             (
                 problems.to_string(),
                 "With errors",
-                if problems > 0 { RED } else { MUTED },
+                if problems > 0 { RED() } else { MUTED() },
             ),
         ];
         let y = 160.;
         let w = (CONTENT.w - 4. * 20.) / 5.;
         for (i, (value, label, color)) in tiles.iter().enumerate() {
             let rect = Rect::new(CONTENT.x + i as f32 * (w + 20.), y, w, 110.);
-            r.gradient(rect, RADIUS, CARD_TOP, CARD_BOTTOM);
+            r.gradient(rect, RADIUS, CARD_TOP(), CARD_BOTTOM());
             widgets::fitted(
                 r,
                 rect.x + 26.,
@@ -200,7 +322,7 @@ impl Screen for Deluge {
                 label,
                 SMALL,
                 Weight::Regular,
-                MUTED,
+                MUTED(),
                 w - 40.,
             );
         }
@@ -222,7 +344,7 @@ impl Screen for Deluge {
             &notes.join(" · "),
             SMALL,
             Weight::Regular,
-            MUTED,
+            MUTED(),
             CONTENT.w,
         );
 
@@ -254,7 +376,7 @@ impl Deluge {
         };
         let body = widgets::card(r, ctx.icons, card, icon, "From Deluge", title);
         if self.list == list {
-            r.rounded(Rect::new(card.x, card.y, 5., 40.), 2.5, ACCENT);
+            r.rounded(Rect::new(card.x, card.y, 5., 40.), 2.5, ACCENT());
         }
         if items.is_empty() {
             widgets::text(
@@ -264,14 +386,23 @@ impl Deluge {
                 empty,
                 BODY,
                 Weight::Regular,
-                MUTED,
+                MUTED(),
             );
             return;
         }
-        let fit = ((card.bottom() - body - 16.) / ROW).floor().max(1.) as usize;
-        let start = self.offset[list].min(items.len().saturating_sub(1));
-        for (n, t) in items.iter().skip(start).take(fit).enumerate() {
-            let y = body - 6. + n as f32 * ROW;
+        let focus = (self.list == list).then_some(self.offset[list]);
+        let rows = widgets::rows(
+            r,
+            card,
+            body,
+            ROW,
+            items.len(),
+            list,
+            focus,
+            &mut self.scroll[list],
+        );
+        for (n, y) in rows {
+            let t = items[n];
             let side = if list == 0 { 200. } else { 60. };
             widgets::fitted(
                 r,
@@ -280,7 +411,7 @@ impl Deluge {
                 &t.name,
                 SMALL,
                 Weight::Semibold,
-                TEXT,
+                TEXT(),
                 card.w - side,
             );
             let mut sub = deluge::state_label(&t.state).to_owned();
@@ -300,7 +431,7 @@ impl Deluge {
             if t.problem() {
                 sub = format!("{sub} · {}", t.error);
             }
-            let color = if t.problem() { RED } else { MUTED };
+            let color = if t.problem() { RED() } else { MUTED() };
             widgets::fitted(
                 r,
                 card.x + 30.,
@@ -319,7 +450,7 @@ impl Deluge {
                     &format!("{:.0}%", t.progress * 100.),
                     SMALL,
                     Weight::Semibold,
-                    TEXT,
+                    TEXT(),
                 );
                 widgets::text_right(
                     r,
@@ -328,13 +459,13 @@ impl Deluge {
                     &format::bytes(t.size as f64),
                     19.,
                     Weight::Regular,
-                    MUTED,
+                    MUTED(),
                 );
                 widgets::progress(
                     r,
                     Rect::new(card.x + 30., y + 58., card.w - 60., 6.),
                     t.progress as f64,
-                    ACCENT,
+                    ACCENT(),
                 );
             } else {
                 widgets::text_right(
@@ -344,20 +475,10 @@ impl Deluge {
                     &format::bytes(t.size as f64),
                     SMALL,
                     Weight::Regular,
-                    MUTED,
+                    MUTED(),
                 );
             }
         }
-        if items.len() > start + fit {
-            widgets::text_right(
-                r,
-                card.right() - 30.,
-                card.y + 40.,
-                &format!("+{} more", items.len() - start - fit),
-                SMALL,
-                Weight::Regular,
-                FAINT,
-            );
-        }
+        r.pop_clip();
     }
 }

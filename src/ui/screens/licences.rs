@@ -96,7 +96,7 @@ impl Screen for Licences {
             "BrewDash includes the software, fonts and icons below. OK shows the licence text.",
             BODY,
             Weight::Regular,
-            MUTED,
+            MUTED(),
         );
         widgets::text_right(
             r,
@@ -105,7 +105,7 @@ impl Screen for Licences {
             &format!("{} / {}", self.focus + 1, data().components.len()),
             SMALL,
             Weight::Regular,
-            FAINT,
+            FAINT(),
         );
         let area = Rect::new(x, AREA_TOP, w, 1080. - AREA_TOP - 40.);
         let components = &data().components;
@@ -132,7 +132,7 @@ impl Screen for Licences {
                     &title,
                     BODY,
                     Weight::Semibold,
-                    TEXT,
+                    TEXT(),
                     rect.w * 0.5,
                 );
                 widgets::fitted(
@@ -142,7 +142,7 @@ impl Screen for Licences {
                     &c.url,
                     SMALL,
                     Weight::Regular,
-                    MUTED,
+                    MUTED(),
                     rect.w * 0.5,
                 );
                 let right = rect.right() - 80.;
@@ -153,7 +153,7 @@ impl Screen for Licences {
                     &c.license,
                     BODY,
                     Weight::Regular,
-                    TEXT,
+                    TEXT(),
                 );
                 widgets::text_right(
                     r,
@@ -162,13 +162,13 @@ impl Screen for Licences {
                     &c.kind,
                     SMALL,
                     Weight::Regular,
-                    MUTED,
+                    MUTED(),
                 );
                 icons.draw(
                     r,
                     "chevron-forward-outline",
                     Rect::new(rect.right() - 60., rect.y + rect.h / 2. - 16., 32., 32.),
-                    if focused { TEXT } else { FAINT },
+                    if focused { TEXT() } else { FAINT() },
                 );
             },
         );
@@ -272,7 +272,7 @@ impl Screen for LicenceText {
             &format!("{} · {} · {}", c.kind, c.license, c.url),
             BODY,
             Weight::Regular,
-            MUTED,
+            MUTED(),
             w,
         );
 
@@ -280,7 +280,7 @@ impl Screen for LicenceText {
         self.scroll.step();
         let view = TEXT_BOTTOM - TEXT_TOP;
         let area = Rect::new(x, TEXT_TOP, w, view);
-        r.rounded(area.inset(-20.), RADIUS, PANEL);
+        r.rounded(area.inset(-20.), RADIUS, PANEL());
         r.push_clip(area);
         let first = (self.scroll.offset / LINE).floor().max(0.) as usize;
         for (i, (line, heading)) in self.lines.iter().enumerate().skip(first) {
@@ -289,9 +289,9 @@ impl Screen for LicenceText {
                 break;
             }
             let (weight, color) = if *heading {
-                (Weight::Semibold, TEXT)
+                (Weight::Semibold, TEXT())
             } else {
-                (Weight::Regular, MUTED.mix(TEXT, 0.5))
+                (Weight::Regular, MUTED().mix(TEXT(), 0.5))
             };
             widgets::text(r, x, y, line, SMALL, weight, color);
         }
@@ -301,10 +301,14 @@ impl Screen for LicenceText {
         let total = self.lines.len() as f32 * LINE;
         if total > view {
             let track = Rect::new(x + w - 8., TEXT_TOP, 6., view);
-            r.rounded(track, 3., TRACK);
+            r.rounded(track, 3., TRACK());
             let h = (view / total * view).max(40.);
             let y = TEXT_TOP + self.scroll.offset / (total - view).max(1.) * (view - h);
-            r.rounded(Rect::new(track.x, y.min(TEXT_BOTTOM - h), 6., h), 3., TEXT);
+            r.rounded(
+                Rect::new(track.x, y.min(TEXT_BOTTOM - h), 6., h),
+                3.,
+                TEXT(),
+            );
         }
         widgets::text(
             r,
@@ -313,7 +317,7 @@ impl Screen for LicenceText {
             "Up and Down scroll, OK pages down, Back returns to the list.",
             SMALL,
             Weight::Regular,
-            FAINT,
+            FAINT(),
         );
     }
 }

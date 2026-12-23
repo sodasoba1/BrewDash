@@ -71,6 +71,8 @@ pub struct Texture {
     pub id: u32,
     pub width: u32,
     pub height: u32,
+    /// 255 = fully shown; lower while a freshly loaded picture fades in.
+    pub alpha: u8,
 }
 
 const FLOATS: usize = 15;
@@ -130,12 +132,18 @@ pub struct Renderer {
     pub fonts: Fonts,
     /// Physical pixels per logical pixel.
     pub scale: f32,
+    /// Extra factor on every font size (Settings > Appearance > Text size).
+    pub text_scale: f32,
     pub width: u32,
     pub height: u32,
     clips: Vec<Rect>,
     /// Logical pixels added to every y while drawing (screens are drawn a little higher than
     /// their layout says; see `theme::LIFT`).
     offset_y: f32,
+    /// The same for x (the menu slides in from the left).
+    offset_x: f32,
+    /// Multiplies the opacity of everything drawn (screens and pop-ups fade in).
+    alpha: f32,
 }
 
 fn compile(kind: u32, source: &str) -> Result<u32, String> {
@@ -226,10 +234,13 @@ impl Renderer {
                 atlas,
                 fonts,
                 scale: 1.,
+                text_scale: 1.,
                 width: 1920,
                 height: 1080,
                 clips: Vec::new(),
                 offset_y: 0.,
+                offset_x: 0.,
+                alpha: 1.,
             })
         }
     }
@@ -340,22 +351,52 @@ impl Renderer {
             (p.x, p.bottom(), uv.x, uv.bottom(), bottom, -hw, hh),
         ];
         let radius = radius.min(hw).min(hh).max(0.);
+        let fade = self.alpha;
         for (x, y, u, v, c, lx, ly) in corners {
             self.verts.extend_from_slice(&[
-                x, y, u, v, c.0, c.1, c.2, c.3, lx, ly, hw, hh, radius, border, 0.,
+                x,
+                y,
+                u,
+                v,
+                c.0,
+                c.1,
+                c.2,
+                c.3 * fade,
+                lx,
+                ly,
+                hw,
+                hh,
+                radius,
+                border,
+                0.,
             ]);
         }
     }
 
     fn phys(&self, r: Rect) -> Rect {
         let s = self.scale;
-        Rect::new(r.x * s, (r.y + self.offset_y) * s, r.w * s, r.h * s)
+        Rect::new(
+            (r.x + self.offset_x) * s,
+            (r.y + self.offset_y) * s,
+            r.w * s,
+            r.h * s,
+        )
     }
 
     /// Moves everything drawn from now on by `dy` logical pixels. Clips pushed meanwhile move
     /// with it; change it only while no clip is pushed.
     pub fn set_offset_y(&mut self, dy: f32) {
         self.offset_y = dy;
+    }
+
+    /// Like `set_offset_y`, sideways.
+    pub fn set_offset_x(&mut self, dx: f32) {
+        self.offset_x = dx;
+    }
+
+    /// Everything drawn from now on is this opaque (0..=1). Back to 1 after a fade.
+    pub fn set_alpha(&mut self, alpha: f32) {
+        self.alpha = alpha.clamp(0., 1.);
     }
 
     pub fn fill(&mut self, r: Rect, color: Color) {
@@ -408,6 +449,7 @@ impl Renderer {
             Rect::new(0., (1. - h) / 2., 1., h)
         };
         let p = self.phys(r);
+        let tint = tint.alpha(f32::from(texture.alpha) / 255.);
         self.quad(texture.id, p, uv, tint, tint, radius * self.scale, 0.);
     }
 
@@ -465,7 +507,9 @@ impl Renderer {
     }
 
     fn px(&self, size: f32) -> u16 {
-        (size * self.scale).round().clamp(6., 400.) as u16
+        (size * self.scale * self.text_scale)
+            .round()
+            .clamp(6., 400.) as u16
     }
 
     /// Width of `text` in logical pixels.
@@ -519,7 +563,7 @@ impl Renderer {
         }
         self.upload_glyphs();
         let ascent = self.fonts.ascent(weight, px as f32);
-        let origin_x = (x * self.scale).round();
+        let origin_x = ((x + self.offset_x) * self.scale).round();
         let baseline = ((y + self.offset_y) * self.scale + ascent).round();
         let atlas = self.atlas.id;
         let inv = 1. / ATLAS as f32;
@@ -554,9 +598,24 @@ impl Renderer {
             (p.right(), p.bottom(), uv.right(), uv.bottom()),
             (p.x, p.bottom(), uv.x, uv.bottom()),
         ];
+        let fade = self.alpha;
         for (x, y, u, v) in corners {
             self.verts.extend_from_slice(&[
-                x, y, u, v, color.0, color.1, color.2, color.3, 0., 0., 1e5, 1e5, 0., 0., 0.,
+                x,
+                y,
+                u,
+                v,
+                color.0,
+                color.1,
+                color.2,
+                color.3 * fade,
+                0.,
+                0.,
+                1e5,
+                1e5,
+                0.,
+                0.,
+                0.,
             ]);
         }
     }
@@ -650,7 +709,12 @@ fn upload_rgba(width: u32, height: u32, rgba: &[u8]) -> Texture {
             rgba.as_ptr().cast(),
         );
     }
-    Texture { id, width, height }
+    Texture {
+        id,
+        width,
+        height,
+        alpha: 255,
+    }
 }
 
 /// Re-exported so screens can name weights without reaching into `text`.

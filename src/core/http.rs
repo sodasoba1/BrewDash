@@ -12,6 +12,7 @@ pub enum Method {
     Get,
     Post,
     Put,
+    Patch,
     Delete,
 }
 
@@ -217,26 +218,31 @@ impl Client {
                 }
                 request.call()
             }
-            Method::Post | Method::Put => {
-                let mut request = if method == Method::Post {
-                    self.agent.post(&url)
-                } else {
-                    self.agent.put(&url)
+            Method::Post | Method::Put | Method::Patch => {
+                let mut request = match method {
+                    Method::Post => self.agent.post(&url),
+                    Method::Put => self.agent.put(&url),
+                    _ => self.agent.patch(&url),
                 };
                 for (name, value) in headers {
                     request = request.header(name.as_str(), value.as_str());
                 }
+                // No body, no content type: AdGuard Home refuses an empty body that claims one.
                 let (content_type, bytes) = match body {
                     Body::Form(fields) => (
                         "application/x-www-form-urlencoded",
                         form_encode(fields).into_bytes(),
                     ),
                     Body::Json(v) => ("application/json", v.to_string().into_bytes()),
-                    Body::None => ("application/json", Vec::new()),
+                    Body::None => ("", Vec::new()),
                 };
-                request
-                    .header("Content-Type", content_type)
-                    .send(&bytes[..])
+                if content_type.is_empty() {
+                    request.send_empty()
+                } else {
+                    request
+                        .header("Content-Type", content_type)
+                        .send(&bytes[..])
+                }
             }
         };
         let mut response = result.map_err(map_error)?;

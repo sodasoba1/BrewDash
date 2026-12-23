@@ -1,11 +1,17 @@
 //! Pi-hole: today's numbers, the last 24 hours, top blocked domains and clients, and pausing
 //! or resuming blocking.
-use super::common::{not_set_up, not_set_up_key};
+use super::common::{not_set_up, not_set_up_key, run_action};
 use super::radarr::action_row;
 use crate::core::config::{ServiceConfig, ServiceKind};
 use crate::domain::pihole::{self, Overview, Version};
 use crate::graphics::renderer::{Rect, Renderer, Weight};
-use crate::ui::{Action, Ctx, Hit, Key, Screen, format, jobs::Loader, theme::*, widgets, zone};
+use crate::ui::{
+    Action, Ctx, Hit, Key, Screen, format,
+    jobs::Loader,
+    menu::{Item, Menu},
+    theme::*,
+    widgets, zone,
+};
 
 const KIND: ServiceKind = ServiceKind::Pihole;
 
@@ -28,6 +34,31 @@ pub fn load(ctx: &mut Ctx, loader: &mut Loader<(Version, Overview)>, every: f64)
     }
 }
 
+/// Hold OK: upkeep (Pi-hole 6).
+fn options_menu(version: Version) -> Menu {
+    Menu::new(
+        "Pi-hole options",
+        vec![
+            Item::new("Update block lists", "refresh-outline", move |ctx| {
+                run_action(ctx, KIND, "Block lists updated", move |t, c| {
+                    pihole::update_lists(t, c, version)
+                })
+            }),
+            Item::new("Restart the DNS server", "flash-outline", move |_| {
+                Action::Push(Box::new(Menu::confirm(
+                    "Restart the DNS server?",
+                    "Restart",
+                    move |ctx| {
+                        run_action(ctx, KIND, "DNS server restarting", move |t, c| {
+                            pihole::restart_dns(t, c, version)
+                        })
+                    },
+                )))
+            }),
+        ],
+    )
+}
+
 pub fn set_blocking(ctx: &mut Ctx, enable: bool, seconds: Option<u32>) {
     let c: ServiceConfig = ctx.config(KIND).clone();
     let message = if enable {
@@ -44,12 +75,12 @@ pub fn set_blocking(ctx: &mut Ctx, enable: bool, seconds: Option<u32>) {
 /// "On", "Paused · 4 min left" or "Off".
 pub fn status_label(o: &Overview) -> (String, crate::graphics::renderer::Color) {
     match (o.summary.enabled, o.summary.timer) {
-        (true, _) => ("Blocking on".into(), ACCENT),
+        (true, _) => ("Blocking on".into(), ACCENT()),
         (false, Some(t)) if t > 0. => (
             format!("Paused · {} min left", (t / 60.).ceil() as i64),
-            ORANGE,
+            ORANGE(),
         ),
-        (false, _) => ("Blocking off".into(), RED),
+        (false, _) => ("Blocking off".into(), RED()),
     }
 }
 
@@ -74,7 +105,7 @@ pub fn chart(r: &mut Renderer, o: &Overview, area: Rect) {
     let max = hours.iter().map(|h| h.1).max().unwrap_or(1).max(1) as f32;
     let plot = Rect::new(area.x, area.y, area.w, area.h - 34.);
     let slot = plot.w / hours.len() as f32;
-    r.fill(Rect::new(plot.x, plot.bottom(), plot.w, 1.), TRACK);
+    r.fill(Rect::new(plot.x, plot.bottom(), plot.w, 1.), TRACK());
     let offset = format::local_offset().whole_seconds() as i64;
     for (i, (hour, total, blocked)) in hours.iter().enumerate() {
         let x = plot.x + i as f32 * slot + slot * 0.18;
@@ -82,10 +113,14 @@ pub fn chart(r: &mut Renderer, o: &Overview, area: Rect) {
         let h = plot.h * *total as f32 / max;
         let hb = plot.h * *blocked as f32 / max;
         if h > 0. {
-            r.rounded(Rect::new(x, plot.bottom() - h, w, h), 3., BLUE.alpha(0.55));
+            r.rounded(
+                Rect::new(x, plot.bottom() - h, w, h),
+                3.,
+                BLUE().alpha(0.55),
+            );
         }
         if hb > 0. {
-            r.rounded(Rect::new(x, plot.bottom() - hb, w, hb), 3., RED);
+            r.rounded(Rect::new(x, plot.bottom() - hb, w, hb), 3., RED());
         }
         if i % 4 == 0 {
             let local = (hour * 3600 + offset).rem_euclid(86_400) / 3600;
@@ -96,7 +131,7 @@ pub fn chart(r: &mut Renderer, o: &Overview, area: Rect) {
                 &format!("{local:02}:00"),
                 18.,
                 Weight::Regular,
-                MUTED,
+                MUTED(),
             );
         }
     }
@@ -155,6 +190,11 @@ impl Screen for Pihole {
             Key::Left => self.button -= 1,
             Key::Right => self.button = (self.button + 1).min(buttons.len() - 1),
             Key::Back => return Action::FocusRail,
+            Key::Menu => {
+                if let Some((version, _)) = self.data.data.as_ref() {
+                    return Action::Push(Box::new(options_menu(*version)));
+                }
+            }
             Key::Ok => {
                 let enabled = buttons.len() == CHOICES.len();
                 let index = if enabled {
@@ -216,7 +256,7 @@ impl Screen for Pihole {
             api,
             SMALL,
             Weight::Regular,
-            FAINT,
+            FAINT(),
         );
         if let Some(error) = &self.data.error {
             widgets::fitted(
@@ -226,24 +266,24 @@ impl Screen for Pihole {
                 error,
                 SMALL,
                 Weight::Regular,
-                RED,
+                RED(),
                 900.,
             );
         }
 
         let s = &o.summary;
         let tiles = [
-            (s.queries.to_string(), "Queries today", TEXT),
-            (s.blocked.to_string(), "Blocked today", RED),
-            (format!("{:.1}%", s.percent), "Blocked share", ORANGE),
-            (s.blocklist.to_string(), "Domains on blocklists", TEXT),
-            (s.clients.to_string(), "Active clients", TEXT),
+            (s.queries.to_string(), "Queries today", TEXT()),
+            (s.blocked.to_string(), "Blocked today", RED()),
+            (format!("{:.1}%", s.percent), "Blocked share", ORANGE()),
+            (s.blocklist.to_string(), "Domains on blocklists", TEXT()),
+            (s.clients.to_string(), "Active clients", TEXT()),
         ];
         let y = 160.;
         let w = (CONTENT.w - 4. * 20.) / 5.;
         for (i, (value, label, color)) in tiles.iter().enumerate() {
             let rect = Rect::new(CONTENT.x + i as f32 * (w + 20.), y, w, 110.);
-            r.gradient(rect, RADIUS, CARD_TOP, CARD_BOTTOM);
+            r.gradient(rect, RADIUS, CARD_TOP(), CARD_BOTTOM());
             widgets::fitted(
                 r,
                 rect.x + 26.,
@@ -261,7 +301,7 @@ impl Screen for Pihole {
                 label,
                 SMALL,
                 Weight::Regular,
-                MUTED,
+                MUTED(),
                 w - 40.,
             );
         }
@@ -285,7 +325,7 @@ impl Screen for Pihole {
             "all queries",
             SMALL,
             Weight::Regular,
-            BLUE,
+            BLUE(),
         );
         widgets::text_right(
             r,
@@ -294,7 +334,7 @@ impl Screen for Pihole {
             "blocked",
             SMALL,
             Weight::Regular,
-            RED,
+            RED(),
         );
         chart(
             r,
@@ -327,7 +367,7 @@ impl Screen for Pihole {
                     name,
                     SMALL,
                     Weight::Regular,
-                    TEXT,
+                    TEXT(),
                     rect.w - 190.,
                 );
                 widgets::text_right(
@@ -337,7 +377,7 @@ impl Screen for Pihole {
                     &count.to_string(),
                     SMALL,
                     Weight::Semibold,
-                    MUTED,
+                    MUTED(),
                 );
             }
         }

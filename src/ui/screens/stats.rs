@@ -24,7 +24,7 @@ pub fn pill(r: &mut Renderer, label: &str, color: Color) -> f32 {
 /// A filled area of thin columns for a rolling history, scaled to `max` (or its own peak when
 /// `max` is `None`).
 pub fn area_chart(r: &mut Renderer, area: Rect, values: &[f64], max: Option<f64>, color: Color) {
-    r.fill(Rect::new(area.x, area.bottom(), area.w, 1.), TRACK);
+    r.fill(Rect::new(area.x, area.bottom(), area.w, 1.), TRACK());
     if values.is_empty() {
         return;
     }
@@ -59,19 +59,19 @@ pub fn gauge_row(
 ) {
     let label_w = (w * 0.3).min(260.);
     let value_w = 150.;
-    widgets::fitted(r, x, y, label, SMALL, Weight::Regular, MUTED, label_w);
+    widgets::fitted(r, x, y, label, SMALL, Weight::Regular, MUTED(), label_w);
     let bar = Rect::new(
         x + label_w + 16.,
         y + 8.,
         (w - label_w - value_w - 32.).max(20.),
         14.,
     );
-    r.rounded(bar, bar.h / 2., TRACK);
+    r.rounded(bar, bar.h / 2., TRACK());
     let fill = (bar.w * fraction.clamp(0., 1.) as f32).max(if fraction > 0. { bar.h } else { 0. });
     if fill > 0. {
         r.rounded(Rect::new(bar.x, bar.y, fill, bar.h), bar.h / 2., color);
     }
-    widgets::text_right(r, x + w, y, value, SMALL, Weight::Semibold, TEXT);
+    widgets::text_right(r, x + w, y, value, SMALL, Weight::Semibold, TEXT());
 }
 
 /// A row of big-number tiles across the content width, starting at `y`.
@@ -80,7 +80,7 @@ pub fn tiles(r: &mut Renderer, y: f32, items: &[(String, &str, Color)]) {
     let w = (CONTENT.w - (n - 1.) * 20.) / n;
     for (i, (value, label, color)) in items.iter().enumerate() {
         let rect = Rect::new(CONTENT.x + i as f32 * (w + 20.), y, w, 110.);
-        r.gradient(rect, RADIUS, CARD_TOP, CARD_BOTTOM);
+        r.gradient(rect, RADIUS, CARD_TOP(), CARD_BOTTOM());
         widgets::fitted(
             r,
             rect.x + 26.,
@@ -98,7 +98,7 @@ pub fn tiles(r: &mut Renderer, y: f32, items: &[(String, &str, Color)]) {
             label,
             SMALL,
             Weight::Regular,
-            MUTED,
+            MUTED(),
             w - 40.,
         );
     }
@@ -129,7 +129,7 @@ pub fn grouped_bars(
         .fold(1., f64::max) as f32;
     let slot = plot.w / len as f32;
     let each = slot * 0.8 / series.len() as f32;
-    r.fill(Rect::new(plot.x, plot.bottom(), plot.w, 1.), TRACK);
+    r.fill(Rect::new(plot.x, plot.bottom(), plot.w, 1.), TRACK());
     for i in 0..len {
         let x = plot.x + i as f32 * slot + slot * 0.1;
         for (n, (color, values)) in series.iter().enumerate() {
@@ -143,7 +143,15 @@ pub fn grouped_bars(
             }
         }
         if let Some(text) = label(i) {
-            widgets::text(r, x, plot.bottom() + 8., &text, 18., Weight::Regular, MUTED);
+            widgets::text(
+                r,
+                x,
+                plot.bottom() + 8.,
+                &text,
+                18.,
+                Weight::Regular,
+                MUTED(),
+            );
         }
     }
 }
@@ -157,7 +165,7 @@ pub fn caption(r: &mut Renderer, right: f32, text: &str) {
         text,
         SMALL,
         Weight::Regular,
-        FAINT,
+        FAINT(),
     );
 }
 
@@ -184,7 +192,7 @@ pub fn top_list(
             name,
             SMALL,
             Weight::Regular,
-            TEXT,
+            TEXT(),
             rect.w - 190.,
         );
         widgets::text_right(
@@ -194,7 +202,7 @@ pub fn top_list(
             &count.to_string(),
             SMALL,
             Weight::Semibold,
-            MUTED,
+            MUTED(),
         );
     }
     if items.is_empty() {
@@ -205,7 +213,7 @@ pub fn top_list(
             "Nothing yet",
             SMALL,
             Weight::Regular,
-            FAINT,
+            FAINT(),
         );
     }
 }
@@ -226,7 +234,7 @@ pub fn overlay_bars(
     let plot = Rect::new(area.x, area.y, area.w, area.h - 34.);
     let max = data.iter().map(|d| d.0).fold(1., f64::max) as f32;
     let slot = plot.w / data.len() as f32;
-    r.fill(Rect::new(plot.x, plot.bottom(), plot.w, 1.), TRACK);
+    r.fill(Rect::new(plot.x, plot.bottom(), plot.w, 1.), TRACK());
     for (i, (all, part)) in data.iter().enumerate() {
         let x = plot.x + i as f32 * slot + slot * 0.18;
         let w = slot * 0.64;
@@ -241,7 +249,15 @@ pub fn overlay_bars(
             }
         }
         if let Some(text) = label(i) {
-            widgets::text(r, x, plot.bottom() + 8., &text, 18., Weight::Regular, MUTED);
+            widgets::text(
+                r,
+                x,
+                plot.bottom() + 8.,
+                &text,
+                18.,
+                Weight::Regular,
+                MUTED(),
+            );
         }
     }
 }

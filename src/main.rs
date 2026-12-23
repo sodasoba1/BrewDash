@@ -430,7 +430,8 @@ fn run() -> Result<(), String> {
         });
         app.update(dt);
         let (width, height) = window.drawable_size();
-        renderer.begin(width, height, theme::BG);
+        renderer.text_scale = app.text_scale();
+        renderer.begin(width, height, theme::BG());
         app.draw(&mut renderer);
         renderer.end();
         frame += 1;

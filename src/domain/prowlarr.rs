@@ -7,7 +7,7 @@ use super::api::{ApiResult, arr, b, get_json, i, list, net, s};
 use super::connection::ConnState;
 use crate::core::{
     config::ServiceConfig,
-    http::{KeyAuth, Transport},
+    http::{KeyAuth, Method, Transport},
 };
 use serde_json::Value;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
@@ -251,6 +251,51 @@ pub fn overview(
     })
 }
 
+/// Asks Prowlarr to test every indexer. It answers when the tests are done, which can take a
+/// while.
+pub fn test_all(t: &dyn Transport, config: &ServiceConfig) -> ApiResult<()> {
+    let r = t
+        .send(
+            Method::Post,
+            config,
+            "/api/v1/indexer/testall",
+            KeyAuth::Header,
+            None,
+        )
+        .map_err(net)?;
+    match r.status {
+        200..=299 => Ok(()),
+        401 | 403 => Err("Prowlarr rejected the API key".into()),
+        _ => Err(format!(
+            "{NAME} could not test the indexers (HTTP {})",
+            r.status
+        )),
+    }
+}
+
+/// Switches one indexer on or off: reads it, flips `enable`, and saves it back whole.
+pub fn set_enabled(
+    t: &dyn Transport,
+    config: &ServiceConfig,
+    id: i64,
+    enabled: bool,
+) -> ApiResult<()> {
+    let path = format!("/api/v1/indexer/{id}");
+    let mut indexer = get_json(t, config, &path, KeyAuth::Header, NAME)?;
+    indexer["enable"] = serde_json::Value::Bool(enabled);
+    let r = t
+        .send(Method::Put, config, &path, KeyAuth::Header, Some(&indexer))
+        .map_err(net)?;
+    match r.status {
+        200..=299 => Ok(()),
+        401 | 403 => Err("Prowlarr rejected the API key".into()),
+        _ => Err(format!(
+            "{NAME} could not save the indexer (HTTP {})",
+            r.status
+        )),
+    }
+}
+
 pub fn test(t: &dyn Transport, config: &ServiceConfig) -> ApiResult<ConnState> {
     let response = t
         .get(config, "/api/v1/system/status", KeyAuth::Header)
@@ -269,10 +314,47 @@ pub fn test(t: &dyn Transport, config: &ServiceConfig) -> ApiResult<ConnState> {
     })
 }
 
+/// Sends the indexers to every connected app (Radarr, Sonarr and so on) again.
+pub fn sync_apps(t: &dyn Transport, config: &ServiceConfig) -> ApiResult<()> {
+    let body = serde_json::json!({ "name": "ApplicationIndexerSync", "forceSync": true });
+    super::api::send_json(
+        t,
+        config,
+        Method::Post,
+        "/api/v1/command",
+        KeyAuth::Header,
+        Some(&body),
+        NAME,
+    )
+    .map(|_| ())
+}
+
+/// Tests one indexer; the error is Prowlarr's own reason.
+pub fn test_one(t: &dyn Transport, config: &ServiceConfig, id: i64) -> ApiResult<()> {
+    let path = format!("/api/v1/indexer/{id}");
+    let indexer = get_json(t, config, &path, KeyAuth::Header, NAME)?;
+    let r = t
+        .send(
+            Method::Post,
+            config,
+            "/api/v1/indexer/test",
+            KeyAuth::Header,
+            Some(&indexer),
+        )
+        .map_err(net)?;
+    if r.status / 100 == 2 {
+        return Ok(());
+    }
+    let reason = r
+        .json()
+        .and_then(|v| v.get(0).map(|e| s(e, "errorMessage")))
+        .filter(|m| !m.is_empty());
+    Err(reason.unwrap_or_else(|| super::api::explain(&r, NAME)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::http::Method;
     use crate::domain::api::fake::Fake;
     use serde_json::json;
 
@@ -471,5 +553,47 @@ mod tests {
         assert!(test(&fake, &cfg()).unwrap_err().contains("base URL"));
         let fake = Fake::new().on(Method::Get, "/api/v1/system/status", 200, "<html></html>");
         assert!(test(&fake, &cfg()).unwrap_err().contains("web page"));
+    }
+
+    #[test]
+    fn testing_and_switching_an_indexer_send_the_right_requests() {
+        let fake = Fake::new()
+            .on(Method::Post, "/api/v1/indexer/testall", 200, "[]")
+            .on(
+                Method::Get,
+                "/api/v1/indexer/5",
+                200,
+                r#"{"id":5,"name":"Idx","enable":true,"fields":[]}"#,
+            )
+            .on(Method::Put, "/api/v1/indexer/5", 202, "{}");
+        test_all(&fake, &cfg()).unwrap();
+        set_enabled(&fake, &cfg(), 5, false).unwrap();
+        let sent = fake
+            .called(Method::Put, "/api/v1/indexer/5")
+            .unwrap()
+            .unwrap();
+        assert_eq!(sent["enable"], json!(false));
+        assert_eq!(
+            sent["name"], "Idx",
+            "the rest of the indexer is sent back unchanged"
+        );
+        let bad = Fake::new().on(Method::Post, "/api/v1/indexer/testall", 401, "");
+        assert!(test_all(&bad, &cfg()).unwrap_err().contains("API key"));
+    }
+
+    #[test]
+    fn a_failed_indexer_test_gives_prowlarrs_reason() {
+        let fake = Fake::new()
+            .on(Method::Get, "/api/v1/indexer/2", 200, r#"{"id":2}"#)
+            .on(
+                Method::Post,
+                "/api/v1/indexer/test",
+                400,
+                r#"[{"errorMessage":"No results"}]"#,
+            );
+        assert_eq!(
+            test_one(&fake, &cfg(), 2).unwrap_err(),
+            "No results".to_owned()
+        );
     }
 }

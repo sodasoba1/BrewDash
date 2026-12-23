@@ -7,7 +7,7 @@ use super::common::{
 use super::radarr::{action_row, detail_layout};
 use crate::core::config::ServiceKind;
 use crate::domain::seerr::{
-    self, Details, Filter, Issue, Media, MediaType, Request, Row, availability_label,
+    self, Details, Filter, Issue, Media, MediaType, Ratings, Request, Row, availability_label,
 };
 use crate::graphics::renderer::{Rect, Renderer, Weight};
 use crate::ui::{
@@ -23,10 +23,10 @@ const KIND: ServiceKind = ServiceKind::Seerr;
 
 fn status_color(status: i64) -> crate::graphics::renderer::Color {
     match status {
-        5 => ACCENT,
-        4 => BLUE,
-        2 | 3 => ORANGE,
-        _ => MUTED,
+        5 => ACCENT(),
+        4 => BLUE(),
+        2 | 3 => ORANGE(),
+        _ => MUTED(),
     }
 }
 
@@ -44,6 +44,14 @@ pub fn request_menu(ctx: &Ctx, request: &Request) -> Menu {
         items.push(Item::new("Decline", "thumbs-down-outline", move |ctx| {
             ctx.jobs
                 .action("Request declined", move |t| seerr::decline(t, &c2, id));
+            Action::None
+        }));
+    }
+    if request.status == 4 {
+        let c = c3.clone();
+        items.push(Item::new("Try again", "refresh-outline", move |ctx| {
+            ctx.jobs
+                .action("Request sent again", move |t| seerr::retry(t, &c, id));
             Action::None
         }));
     }
@@ -344,7 +352,7 @@ impl Screen for Seerr {
                     if y + row_h < area.y || y > 1080. {
                         continue;
                     }
-                    widgets::text(r, area.x, y, row.title(), H2, Weight::Semibold, TEXT);
+                    widgets::text(r, area.x, y, row.title(), H2, Weight::Semibold, TEXT());
                     let loader = &self.rows[i];
                     let line = Rect::new(area.x, y + 60., area.w, row_h - 80.);
                     if widgets::status(
@@ -411,7 +419,7 @@ impl Screen for Seerr {
                     label,
                     SMALL,
                     Weight::Regular,
-                    MUTED,
+                    MUTED(),
                 );
                 if widgets::status(
                     r,
@@ -454,8 +462,8 @@ impl Screen for Seerr {
                         widgets::row(r, rect, f);
                         let art = Rect::new(rect.x + 16., rect.y + 12., 76., rect.h - 24.);
                         match posters[n] {
-                            Some(t) => r.image(t, art, 8., TEXT),
-                            None => r.rounded(art, 8., PANEL_HI),
+                            Some(t) => r.image(t, art, 8., PICTURE),
+                            None => r.rounded(art, 8., PANEL_HI()),
                         }
                         let kind = if q.kind == MediaType::Movie {
                             "Movie"
@@ -469,7 +477,7 @@ impl Screen for Seerr {
                             &q.title,
                             BODY,
                             Weight::Semibold,
-                            TEXT,
+                            TEXT(),
                             rect.w - 600.,
                         );
                         widgets::fitted(
@@ -483,14 +491,14 @@ impl Screen for Seerr {
                             ),
                             SMALL,
                             Weight::Regular,
-                            MUTED,
+                            MUTED(),
                             rect.w - 600.,
                         );
                         let color = match q.status {
-                            1 => ORANGE,
-                            2 | 5 => ACCENT,
-                            3 | 4 => RED,
-                            _ => MUTED,
+                            1 => ORANGE(),
+                            2 | 5 => ACCENT(),
+                            3 | 4 => RED(),
+                            _ => MUTED(),
                         };
                         widgets::text_right(
                             r,
@@ -509,7 +517,7 @@ impl Screen for Seerr {
                             availability,
                             19.,
                             Weight::Regular,
-                            MUTED,
+                            MUTED(),
                         );
                     },
                 );
@@ -553,7 +561,7 @@ impl Screen for Seerr {
                         r.rounded(
                             Rect::new(rect.x + 24., rect.y + 22., 8., rect.h - 44.),
                             4.,
-                            ORANGE,
+                            ORANGE(),
                         );
                         widgets::fitted(
                             r,
@@ -562,7 +570,7 @@ impl Screen for Seerr {
                             &format!("{} · {} issue", issue.title, issue.kind),
                             BODY,
                             Weight::Semibold,
-                            TEXT,
+                            TEXT(),
                             rect.w - 400.,
                         );
                         widgets::fitted(
@@ -572,7 +580,7 @@ impl Screen for Seerr {
                             &issue.message,
                             SMALL,
                             Weight::Regular,
-                            MUTED,
+                            MUTED(),
                             rect.w - 400.,
                         );
                         widgets::text_right(
@@ -582,7 +590,7 @@ impl Screen for Seerr {
                             &issue.reporter,
                             SMALL,
                             Weight::Semibold,
-                            MUTED,
+                            MUTED(),
                         );
                         widgets::text_right(
                             r,
@@ -591,7 +599,7 @@ impl Screen for Seerr {
                             &format::ago(&issue.created, now),
                             19.,
                             Weight::Regular,
-                            FAINT,
+                            FAINT(),
                         );
                     },
                 );
@@ -665,7 +673,7 @@ impl Screen for SearchResults {
             &format!("Results for \u{201c}{}\u{201d}", self.query),
             BODY,
             Weight::Regular,
-            MUTED,
+            MUTED(),
         );
         let area = Rect::new(CONTENT.x, 220., CONTENT.w, 730.);
         if widgets::status(
@@ -732,6 +740,8 @@ impl Screen for SearchResults {
 pub struct MediaDetail {
     media: Media,
     details: Loader<Details>,
+    /// Asked for once per visit; the domain layer caches it across visits.
+    ratings: Loader<Ratings>,
     started: bool,
 }
 
@@ -740,9 +750,26 @@ impl MediaDetail {
         Self {
             media,
             details: Loader::default(),
+            ratings: Loader::default(),
             started: false,
         }
     }
+}
+
+/// Score chips for a title's page: Rotten Tomatoes and IMDb as Seerr reports them.
+fn rating_chips(ratings: &Ratings) -> Vec<(String, crate::graphics::renderer::Color)> {
+    let tone = |n: i64| if n >= 60 { ACCENT() } else { ORANGE() };
+    let mut chips = Vec::new();
+    if let Some(n) = ratings.critics {
+        chips.push((format!("Rotten Tomatoes {n}%"), tone(n)));
+    }
+    if let Some(n) = ratings.audience {
+        chips.push((format!("Audience {n}%"), tone(n)));
+    }
+    if let Some(n) = ratings.imdb {
+        chips.push((format!("IMDb {n:.1}"), BLUE()));
+    }
+    chips
 }
 
 impl Screen for MediaDetail {
@@ -752,13 +779,20 @@ impl Screen for MediaDetail {
 
     fn update(&mut self, ctx: &mut Ctx) {
         self.details.poll(ctx.jobs);
+        self.ratings.poll(ctx.jobs);
         if !self.started || self.details.due(ctx.jobs, ctx.time, 600.) {
+            let first = !self.started;
             self.started = true;
             let (c, kind, id) = (
                 ctx.config(KIND).clone(),
                 self.media.kind,
                 self.media.tmdb_id,
             );
+            if first {
+                let c = c.clone();
+                self.ratings
+                    .request(ctx.jobs, ctx.time, move |t| seerr::ratings(t, &c, kind, id));
+            }
             self.details
                 .request(ctx.jobs, ctx.time, move |t| seerr::details(t, &c, kind, id));
         }
@@ -854,8 +888,11 @@ impl Screen for MediaDetail {
                     .cloned()
                     .collect::<Vec<_>>()
                     .join(" · "),
-                MUTED,
+                MUTED(),
             ));
+        }
+        if let Some(found) = &self.ratings.data {
+            chips.extend(rating_chips(found));
         }
         let y = detail_layout(
             r,
@@ -955,9 +992,9 @@ impl Screen for SeasonPicker {
     }
 
     fn draw(&mut self, r: &mut Renderer, ctx: &mut Ctx) {
-        r.fill(Rect::new(0., 0., 1920., 1080.), BG.alpha(0.75));
+        r.fill(SHADE, BG().alpha(0.75));
         let panel = Rect::new(560., 120., 800., 840.);
-        r.rounded(panel, 24., PANEL);
+        r.rounded(panel, 24., PANEL());
         widgets::fitted(
             r,
             panel.x + 40.,
@@ -965,7 +1002,7 @@ impl Screen for SeasonPicker {
             &format!("Request {}", self.title),
             H2,
             Weight::Semibold,
-            TEXT,
+            TEXT(),
             panel.w - 80.,
         );
         let area = Rect::new(panel.x + 30., panel.y + 110., panel.w - 60., panel.h - 250.);
@@ -982,7 +1019,7 @@ impl Screen for SeasonPicker {
             |r, rect, n, f| {
                 let s = &seasons[n];
                 if f {
-                    r.rounded(rect, 14., PANEL_HI);
+                    r.rounded(rect, 14., PANEL_HI());
                 }
                 let available = s.status != 0;
                 let icon = if available {
@@ -997,11 +1034,11 @@ impl Screen for SeasonPicker {
                     icon,
                     Rect::new(rect.x + 20., rect.y + 18., 34., 34.),
                     if available {
-                        FAINT
+                        FAINT()
                     } else if chosen[n] {
-                        ACCENT
+                        ACCENT()
                     } else {
-                        MUTED
+                        MUTED()
                     },
                 );
                 let name = if s.name.is_empty() {
@@ -1016,7 +1053,7 @@ impl Screen for SeasonPicker {
                     &name,
                     BODY,
                     Weight::Semibold,
-                    if available { FAINT } else { TEXT },
+                    if available { FAINT() } else { TEXT() },
                 );
                 let right = if available {
                     availability_label(s.status).to_owned()
@@ -1030,7 +1067,7 @@ impl Screen for SeasonPicker {
                     &right,
                     SMALL,
                     Weight::Regular,
-                    MUTED,
+                    MUTED(),
                 );
             },
         );

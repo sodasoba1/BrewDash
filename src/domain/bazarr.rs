@@ -7,7 +7,7 @@ use super::api::{ApiResult, arr, get_json, i, list, net, s};
 use super::connection::ConnState;
 use crate::core::{
     config::ServiceConfig,
-    http::{KeyAuth, Transport},
+    http::{KeyAuth, Method, Transport},
 };
 use serde_json::Value;
 
@@ -25,6 +25,8 @@ pub enum Media {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Missing {
     pub media: Media,
+    /// The series in Sonarr or the movie in Radarr.
+    pub id: i64,
     /// Series title or movie title.
     pub title: String,
     /// "1x05 · Episode title" for an episode, empty for a movie.
@@ -54,6 +56,14 @@ pub struct Health {
     pub issue: String,
 }
 
+/// One of Bazarr's scheduled tasks, which can be run at once.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Task {
+    pub id: String,
+    pub name: String,
+    pub running: bool,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Overview {
     pub version: String,
@@ -66,6 +76,8 @@ pub struct Overview {
     /// Paused providers first, then by name.
     pub providers: Vec<Provider>,
     pub health: Vec<Health>,
+    /// Scheduled tasks, for "run now".
+    pub tasks: Vec<Task>,
     /// What could not be read besides the status.
     pub note: Option<String>,
 }
@@ -119,6 +131,7 @@ pub fn parse_wanted(v: &Value, media: Media) -> Vec<Missing> {
                 let title = s(row, "episodeTitle");
                 Missing {
                     media,
+                    id: i(row, "sonarrSeriesId"),
                     title: s(row, "seriesTitle"),
                     detail: [number, title]
                         .into_iter()
@@ -130,6 +143,7 @@ pub fn parse_wanted(v: &Value, media: Media) -> Vec<Missing> {
             }
             Media::Movie => Missing {
                 media,
+                id: i(row, "radarrId"),
                 title: s(row, "title"),
                 detail: String::new(),
                 languages: languages(row),
@@ -181,6 +195,34 @@ pub fn parse_health(v: &Value) -> Vec<Health> {
         .collect()
 }
 
+pub fn parse_tasks(v: &Value) -> Vec<Task> {
+    list(data(v))
+        .iter()
+        .map(|t| Task {
+            id: s(t, "job_id"),
+            name: s(t, "name"),
+            running: matches!(t.get("job_running"), Some(Value::Bool(true))),
+        })
+        .filter(|t| !t.id.is_empty() && !t.name.is_empty())
+        .collect()
+}
+
+/// Runs one scheduled task now (`job_id` from the task list).
+pub fn run_task(t: &dyn Transport, config: &ServiceConfig, id: &str) -> ApiResult<()> {
+    let path = format!("/api/system/tasks?taskid={}", super::api::query_escape(id));
+    let r = t
+        .send(Method::Post, config, &path, KeyAuth::Header, None)
+        .map_err(net)?;
+    match r.status {
+        200..=299 => Ok(()),
+        401 | 403 => Err("Bazarr rejected the API key".into()),
+        _ => Err(format!(
+            "{NAME} could not start the task (HTTP {})",
+            r.status
+        )),
+    }
+}
+
 pub fn overview(t: &dyn Transport, config: &ServiceConfig) -> ApiResult<Overview> {
     let get = |path: &str| get_json(t, config, path, KeyAuth::Header, NAME);
     let status = get("/api/system/status")?;
@@ -203,6 +245,7 @@ pub fn overview(t: &dyn Transport, config: &ServiceConfig) -> ApiResult<Overview
     );
     let providers = soft("Providers", get("/api/providers"));
     let health = soft("Health", get("/api/system/health"));
+    let tasks = soft("Tasks", get("/api/system/tasks"));
     // The counters win; the wanted lists' own totals are the fallback.
     let count = |key: &str, wanted: &Value| {
         if badges.get(key).is_some() {
@@ -221,6 +264,7 @@ pub fn overview(t: &dyn Transport, config: &ServiceConfig) -> ApiResult<Overview
         missing,
         providers: parse_providers(&providers),
         health: parse_health(&health),
+        tasks: parse_tasks(&tasks),
         note,
     })
 }
@@ -240,10 +284,47 @@ pub fn test(t: &dyn Transport, config: &ServiceConfig) -> ApiResult<ConnState> {
     Ok(ConnState::Connected { version, api: None })
 }
 
+fn accepted(r: Option<crate::core::http::Response>, what: &str) -> ApiResult<()> {
+    match r.map_or(200, |r| r.status) {
+        200..=299 => Ok(()),
+        401 | 403 => Err("Bazarr rejected the API key".into()),
+        status => Err(format!("{NAME} could not {what} (HTTP {status})")),
+    }
+}
+
+/// Looks for the missing subtitles of one series (all its episodes) or one movie. Bazarr answers
+/// when it is done, which can take minutes.
+pub fn search_missing(
+    t: &dyn Transport,
+    config: &ServiceConfig,
+    media: Media,
+    id: i64,
+) -> ApiResult<()> {
+    let path = match media {
+        Media::Episode => format!("/api/series?seriesid={id}&action=search-missing"),
+        Media::Movie => format!("/api/movies?radarrid={id}&action=search-missing"),
+    };
+    let r = super::api::started(t.send(Method::Patch, config, &path, KeyAuth::Header, None))?;
+    accepted(r, "start the search")
+}
+
+/// Lets paused providers try again now.
+pub fn reset_providers(t: &dyn Transport, config: &ServiceConfig) -> ApiResult<()> {
+    let r = t
+        .send(
+            Method::Post,
+            config,
+            "/api/providers?action=reset",
+            KeyAuth::Header,
+            None,
+        )
+        .map_err(net)?;
+    accepted(Some(r), "reset the providers")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::http::Method;
     use crate::domain::api::fake::Fake;
     use serde_json::json;
 
@@ -350,6 +431,12 @@ mod tests {
                 r#"{"data":[{"name":"p","status":"Good","retry":"-"}]}"#,
             )
             .on(Method::Get, "/api/system/health", 200, r#"{"data":[]}"#)
+            .on(
+                Method::Get,
+                "/api/system/tasks",
+                200,
+                r#"{"data":[{"job_id":"update_series","name":"Update Series","job_running":false}]}"#,
+            )
     }
 
     #[test]
@@ -361,6 +448,8 @@ mod tests {
         assert_eq!(o.missing[1].media, Media::Movie);
         assert_eq!(o.throttled(), 0);
         assert!(o.note.is_none());
+        assert_eq!(o.tasks.len(), 1);
+        assert_eq!(o.tasks.len(), 1);
     }
 
     #[test]
@@ -433,5 +522,49 @@ mod tests {
         assert!(test(&fake, &cfg()).unwrap_err().contains("base URL"));
         let fake = Fake::new().on(Method::Get, "/api/system/status", 200, "<html></html>");
         assert!(test(&fake, &cfg()).unwrap_err().contains("web page"));
+    }
+
+    #[test]
+    fn tasks_are_listed_and_run_by_id() {
+        let v = json!({"data":[
+            {"job_id":"update_series","name":"Update Series","job_running":false},
+            {"job_id":"x","name":"Busy","job_running":true},
+            {"job_id":"","name":"No id"}]});
+        let tasks = parse_tasks(&v);
+        assert_eq!(tasks.len(), 2);
+        assert!(tasks[1].running);
+        let fake = Fake::new().on(
+            Method::Post,
+            "/api/system/tasks?taskid=update_series",
+            204,
+            "",
+        );
+        run_task(&fake, &cfg(), "update_series").unwrap();
+        let down = Fake::new().on(Method::Post, "/api/system/tasks?taskid=a", 401, "");
+        assert!(
+            run_task(&down, &cfg(), "a")
+                .unwrap_err()
+                .contains("API key")
+        );
+    }
+
+    #[test]
+    fn a_subtitle_search_names_the_series_or_movie() {
+        let fake = Fake::new()
+            .on(
+                Method::Patch,
+                "/api/series?seriesid=5&action=search-missing",
+                204,
+                "",
+            )
+            .on(
+                Method::Patch,
+                "/api/movies?radarrid=9&action=search-missing",
+                500,
+                "",
+            );
+        let c = cfg();
+        search_missing(&fake, &c, Media::Episode, 5).unwrap();
+        assert!(search_missing(&fake, &c, Media::Movie, 9).is_err());
     }
 }

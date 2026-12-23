@@ -43,12 +43,170 @@ impl Icons {
     }
 }
 
+/// Things that glide from their old place to the new one instead of jumping.
+#[derive(Clone, Copy, PartialEq)]
+enum Glide {
+    Ring,
+    Pill,
+}
+
+struct Glides {
+    on: bool,
+    frame: u64,
+    layer: usize,
+    counts: [usize; 2],
+    /// (layer, what, how many before it this frame), where it is now, last frame drawn.
+    at: Vec<((usize, Glide, usize), Rect, u64)>,
+}
+
+thread_local! {
+    static GLIDES: std::cell::RefCell<Glides> = const { std::cell::RefCell::new(Glides {
+        on: true,
+        frame: 0,
+        layer: 0,
+        counts: [0; 2],
+        at: Vec::new(),
+    }) };
+}
+
+/// Settings > Appearance > Animations.
+pub fn set_motion(on: bool) {
+    GLIDES.with(|g| g.borrow_mut().on = on);
+}
+
+pub fn motion() -> bool {
+    GLIDES.with(|g| g.borrow().on)
+}
+
+/// Starts a new frame: what was not drawn in the last one is forgotten.
+pub fn begin_frame() {
+    GLIDES.with(|g| {
+        let mut g = g.borrow_mut();
+        g.frame += 1;
+        let frame = g.frame;
+        g.at.retain(|(_, _, seen)| seen + 1 >= frame);
+    });
+}
+
+/// Each screen or pop-up on the stack glides on its own.
+pub fn begin_layer(layer: usize) {
+    GLIDES.with(|g| {
+        let mut g = g.borrow_mut();
+        g.layer = layer;
+        g.counts = [0; 2];
+    });
+}
+
+/// After a change of screen everything starts in place.
+pub fn forget_glides() {
+    GLIDES.with(|g| g.borrow_mut().at.clear());
+}
+
+/// How far to move this frame towards a target, for something that closes in at `rate` per second.
+pub fn ease(rate: f32) -> f32 {
+    1. - (-FRAME_DT.with(Cell::get).clamp(0., 0.1) * rate).exp()
+}
+
+fn glide(what: Glide, target: Rect) -> Rect {
+    let k = ease(26.);
+    GLIDES.with(|g| {
+        let mut g = g.borrow_mut();
+        let n = g.counts[what as usize];
+        g.counts[what as usize] += 1;
+        let (key, frame, on) = ((g.layer, what, n), g.frame, g.on);
+        let Some((_, at, seen)) = g.at.iter_mut().find(|(k, ..)| *k == key) else {
+            g.at.push((key, target, frame));
+            return target;
+        };
+        *seen = frame;
+        let step = |a: f32, b: f32| {
+            if (b - a).abs() < 0.5 {
+                b
+            } else {
+                a + (b - a) * k
+            }
+        };
+        *at = if on {
+            Rect::new(
+                step(at.x, target.x),
+                step(at.y, target.y),
+                step(at.w, target.w),
+                step(at.h, target.h),
+            )
+        } else {
+            target
+        };
+        *at
+    })
+}
+
+/// A filled highlight that glides to where it is needed.
+pub fn pill(r: &mut Renderer, rect: Rect, radius: f32, color: Color) {
+    let rect = glide(Glide::Pill, rect);
+    r.rounded(rect, radius, color);
+}
+
+/// A list inside a card that scrolls smoothly under the focus. Draws the focus ring and the scroll
+/// bar, registers the rows for the pointer (`zone::ROWS + list`), and clips: call `r.pop_clip()`
+/// after drawing the rows it returns as (index, y of the text).
+#[allow(clippy::too_many_arguments)]
+pub fn rows(
+    r: &mut Renderer,
+    card: Rect,
+    body: f32,
+    step: f32,
+    len: usize,
+    list: usize,
+    focus: Option<usize>,
+    scroll: &mut Scroll,
+) -> Vec<(usize, f32)> {
+    let area = Rect::new(
+        card.x + 4.,
+        body - 19.,
+        card.w - 8.,
+        card.bottom() - body + 13.,
+    );
+    let size = area.h - 16.;
+    let all = len as f32 * step;
+    if let Some(f) = focus {
+        let f = f.min(len.saturating_sub(1)) as f32;
+        scroll.follow(f * step, (f + 1.) * step, size);
+    }
+    scroll.limit((all - size).max(0.));
+    scroll.step();
+    if all > size + 1. {
+        let track = area.h - 24.;
+        let bar = (track * size / all).max(40.);
+        let y = area.y + 12. + (track - bar) * (scroll.offset / (all - size)).clamp(0., 1.);
+        r.rounded(Rect::new(card.right() - 9., y, 4., bar), 2., TRACK());
+    }
+    r.push_clip(area);
+    let mut out = Vec::new();
+    for i in 0..len {
+        let y = body + i as f32 * step - scroll.offset;
+        let row = Rect::new(card.x + 12., y - 12., card.w - 24., step - 1.);
+        if !row.intersects(area) {
+            continue;
+        }
+        let top = row.y.max(area.y);
+        let seen = Rect::new(row.x, top, row.w, row.bottom().min(area.bottom()) - top);
+        super::hit(seen, super::zone::ROWS + list as u16, i);
+        out.push((i, y));
+    }
+    if let Some(f) = focus {
+        let y = body - 12. + f.min(len.saturating_sub(1)) as f32 * step - scroll.offset;
+        focus_ring(r, Rect::new(card.x + 12., y, card.w - 24., step - 1.), 12.);
+    }
+    out
+}
+
 pub fn focus_ring(r: &mut Renderer, rect: Rect, radius: f32) {
+    let rect = glide(Glide::Ring, rect);
     r.border(
         Rect::new(rect.x - 6., rect.y - 6., rect.w + 12., rect.h + 12.),
         radius + 6.,
         4.,
-        FOCUS,
+        FOCUS(),
     );
 }
 
@@ -181,12 +339,12 @@ pub fn card(
     from: &str,
     title: &str,
 ) -> f32 {
-    r.gradient(rect, RADIUS, CARD_TOP, CARD_BOTTOM);
+    r.gradient(rect, RADIUS, CARD_TOP(), CARD_BOTTOM());
     icons.draw(
         r,
         icon,
         Rect::new(rect.x + 30., rect.y + 22., 36., 36.),
-        TEXT,
+        TEXT(),
     );
     // One line: "From Seerr • Trending movies this week", source in the accent colour.
     let x = rect.x + 84.;
@@ -203,10 +361,14 @@ pub fn card(
             from,
             CARD_TITLE,
             Weight::Regular,
-            ACCENT,
+            ACCENT(),
             from_w,
         );
-        r.rounded(Rect::new(x + from_w + 14., rect.y + 38., 6., 6.), 3., FAINT);
+        r.rounded(
+            Rect::new(x + from_w + 14., rect.y + 38., 6., 6.),
+            3.,
+            FAINT(),
+        );
         tx = x + from_w + 34.;
     }
     fitted(
@@ -216,7 +378,7 @@ pub fn card(
         title,
         CARD_TITLE,
         Weight::Semibold,
-        TEXT,
+        TEXT(),
         (right - tx).max(80.),
     );
     rect.y + 78.
@@ -224,7 +386,7 @@ pub fn card(
 
 /// A section heading with the short accent bar above it.
 pub fn heading(r: &mut Renderer, x: f32, y: f32, title: &str) {
-    text(r, x, y + 16., title, TITLE, Weight::Semibold, TEXT);
+    text(r, x, y + 16., title, TITLE, Weight::Semibold, TEXT());
 }
 
 /// A list area that reaches the bottom of the screen also takes the room `LIFT` frees there.
@@ -237,7 +399,7 @@ pub fn to_bottom(area: Rect) -> Rect {
 }
 
 pub fn progress(r: &mut Renderer, rect: Rect, fraction: f64, color: Color) {
-    r.rounded(rect, rect.h / 2., TRACK);
+    r.rounded(rect, rect.h / 2., TRACK());
     let w = (rect.w * fraction.clamp(0., 1.) as f32).max(if fraction > 0. { rect.h } else { 0. });
     if w > 0. {
         r.rounded(Rect::new(rect.x, rect.y, w, rect.h), rect.h / 2., color);
@@ -257,14 +419,19 @@ pub fn poster(
 ) {
     let art = Rect::new(rect.x, rect.y, rect.w, rect.w * 1.5);
     match texture {
-        Some(t) => r.image(t, art, 12., TEXT),
+        Some(t) => {
+            if t.alpha < 255 {
+                r.rounded(art, 12., PANEL_HI());
+            }
+            r.image(t, art, 12., PICTURE)
+        }
         None => {
-            r.rounded(art, 12., PANEL_HI);
+            r.rounded(art, 12., PANEL_HI());
             icons.draw(
                 r,
                 "film-outline",
                 Rect::new(art.x + art.w / 2. - 32., art.y + art.h / 2. - 32., 64., 64.),
-                FAINT,
+                FAINT(),
             );
             let lines = wrap(r, title, SMALL, Weight::Semibold, art.w - 24., 3);
             for (i, line) in lines.iter().enumerate() {
@@ -275,7 +442,7 @@ pub fn poster(
                     line,
                     SMALL,
                     Weight::Semibold,
-                    MUTED,
+                    MUTED(),
                 );
             }
         }
@@ -284,12 +451,12 @@ pub fn poster(
         let w = r.measure(label, 18., Weight::Semibold) + 20.;
         let b = Rect::new(art.right() - w - 8., art.y + 8., w, 30.);
         r.rounded(b, 15., color.alpha(0.92));
-        text(r, b.x + 10., b.y + 4., label, 18., Weight::Semibold, BG);
+        text(r, b.x + 10., b.y + 4., label, 18., Weight::Semibold, BG());
     }
     if focused {
         focus_ring(r, art, 12.);
     }
-    let color = if focused { TEXT } else { MUTED };
+    let color = if focused { TEXT() } else { MUTED() };
     // Two lines for the title when the slot is tall enough, so bold titles are not cut short.
     let max_lines = if rect.h >= art.h + 100. { 2 } else { 1 };
     let lines = wrap(r, title, SMALL, Weight::Semibold, rect.w, max_lines);
@@ -306,7 +473,7 @@ pub fn poster(
             subtitle,
             19.,
             Weight::Regular,
-            MUTED,
+            MUTED(),
             rect.w,
         );
     }
@@ -314,15 +481,15 @@ pub fn poster(
 
 /// A list row background; focused rows are lighter and ringed.
 pub fn row(r: &mut Renderer, rect: Rect, focused: bool) {
-    r.rounded(rect, 14., if focused { PANEL_HI } else { PANEL });
+    r.rounded(rect, 14., if focused { PANEL_HI() } else { PANEL() });
     if focused {
         focus_ring(r, rect, 14.);
     }
 }
 
 pub fn button(r: &mut Renderer, icons: &Icons, rect: Rect, icon: &str, label: &str, focused: bool) {
-    let bg = if focused { TEXT } else { PANEL_HI };
-    let fg = if focused { BG } else { TEXT };
+    let bg = if focused { TEXT() } else { PANEL_HI() };
+    let fg = if focused { BG() } else { TEXT() };
     r.rounded(rect, rect.h / 2., bg);
     let tw = r.measure(label, BODY, Weight::Semibold);
     let icon_w = if icon.is_empty() { 0. } else { 40. };
@@ -366,7 +533,7 @@ pub fn tabs(
         let rect = Rect::new(cx, y, w, 56.);
         super::hit(rect, super::zone::TABS, i);
         if i == selected {
-            r.rounded(rect, 28., if focused { TEXT } else { PANEL_HI });
+            pill(r, rect, 28., if focused { TEXT() } else { PANEL_HI() });
             text(
                 r,
                 cx + 24.,
@@ -374,10 +541,10 @@ pub fn tabs(
                 label,
                 BODY,
                 Weight::Semibold,
-                if focused { BG } else { TEXT },
+                if focused { BG() } else { TEXT() },
             );
         } else {
-            text(r, cx + 24., y + 13., label, BODY, Weight::Semibold, MUTED);
+            text(r, cx + 24., y + 13., label, BODY, Weight::Semibold, MUTED());
         }
         cx += w + 12.;
     }
@@ -395,20 +562,29 @@ pub fn status(
     has_data: bool,
 ) -> bool {
     if let Some(error) = error {
-        icons.draw(r, "alert-circle-outline", Rect::new(x, y, 32., 32.), RED);
-        fitted(r, x + 44., y + 2., error, BODY, Weight::Regular, RED, 1400.);
+        icons.draw(r, "alert-circle-outline", Rect::new(x, y, 32., 32.), RED());
+        fitted(
+            r,
+            x + 44.,
+            y + 2.,
+            error,
+            BODY,
+            Weight::Regular,
+            RED(),
+            1400.,
+        );
         return true;
     }
     if loading && !has_data {
-        text(r, x, y + 2., "Loading…", BODY, Weight::Regular, MUTED);
+        text(r, x, y + 2., "Loading…", BODY, Weight::Regular, MUTED());
         return true;
     }
     false
 }
 
 pub fn empty(r: &mut Renderer, icons: &Icons, x: f32, y: f32, icon: &str, message: &str) {
-    icons.draw(r, icon, Rect::new(x, y, 40., 40.), FAINT);
-    text(r, x + 56., y + 6., message, BODY, Weight::Regular, MUTED);
+    icons.draw(r, icon, Rect::new(x, y, 40., 40.), FAINT());
+    text(r, x + 56., y + 6., message, BODY, Weight::Regular, MUTED());
 }
 
 /// `-ln(0.7) * 60`: the per-second rate that gives 0.3 of the distance per frame at 60 fps.
@@ -419,6 +595,10 @@ thread_local! {
 }
 
 /// Seconds the current frame took, used by `Scroll::step`.
+pub fn frame_dt() -> f32 {
+    FRAME_DT.with(Cell::get)
+}
+
 pub fn set_frame_dt(seconds: f32) {
     FRAME_DT.with(|dt| dt.set(seconds));
 }
@@ -446,6 +626,11 @@ impl Scroll {
         self.target = target.max(0.);
     }
 
+    /// Never scrolls past `max` (the length that does not fit).
+    pub fn limit(&mut self, max: f32) {
+        self.target = self.target.clamp(0., max);
+    }
+
     pub fn reset(&mut self) {
         self.offset = 0.;
         self.target = 0.;
@@ -455,7 +640,7 @@ impl Scroll {
     /// frame time with `set_frame_dt`; without it a frame is taken as 1/60 s.
     pub fn step(&mut self) {
         // 0.3 per frame at 60 fps, expressed as a rate so slow frames catch up.
-        let k = 1. - (-FRAME_DT.with(Cell::get).clamp(0., 0.1) * SCROLL_RATE).exp();
+        let k = if motion() { ease(SCROLL_RATE) } else { 1. };
         self.offset += (self.target - self.offset) * k;
         if (self.target - self.offset).abs() < 0.5 {
             self.offset = self.target;
@@ -495,7 +680,7 @@ pub fn qr(r: &mut Renderer, rect: Rect, value: &str) {
     let side = cell * cells;
     let origin_x = rect.x + (rect.w - side) / 2.;
     let origin_y = rect.y + (rect.h - side) / 2.;
-    r.rounded(Rect::new(origin_x, origin_y, side, side), 12., TEXT);
+    r.rounded(Rect::new(origin_x, origin_y, side, side), 12., TEXT());
     for y in 0..size {
         let mut x = 0;
         while x < size {
@@ -512,7 +697,7 @@ pub fn qr(r: &mut Renderer, rect: Rect, value: &str) {
                         (x - start) as f32 * cell,
                         cell,
                     ),
-                    BG,
+                    BG(),
                 );
             } else {
                 x += 1;
@@ -566,5 +751,29 @@ mod tests {
         assert_eq!(grid_move(6, 10, 4, Key::Down), Some(9), "partial last row");
         assert_eq!(grid_move(9, 10, 4, Key::Down), None);
         assert_eq!(grid_move(4, 10, 4, Key::Up), Some(0));
+    }
+
+    #[test]
+    fn the_focus_glides_and_jumps_when_animations_are_off() {
+        set_motion(true);
+        let (a, b) = (Rect::new(0., 0., 50., 50.), Rect::new(300., 0., 50., 50.));
+        let mut at = a;
+        for target in [a, b] {
+            begin_frame();
+            begin_layer(0);
+            at = glide(Glide::Ring, target);
+        }
+        assert!(at.x > 0. && at.x < 300.);
+        for _ in 0..60 {
+            begin_frame();
+            begin_layer(0);
+            at = glide(Glide::Ring, b);
+        }
+        assert_eq!(at, b);
+        set_motion(false);
+        begin_frame();
+        begin_layer(0);
+        assert_eq!(glide(Glide::Ring, a), a);
+        set_motion(true);
     }
 }

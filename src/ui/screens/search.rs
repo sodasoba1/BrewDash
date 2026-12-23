@@ -240,7 +240,7 @@ impl Screen for Search {
             &format!("Results for \u{201c}{}\u{201d}", self.query),
             BODY,
             Weight::Regular,
-            MUTED,
+            MUTED(),
             1500.,
         );
         let loading = self.movies.loading()
@@ -288,7 +288,7 @@ impl Screen for Search {
             if y + row_h < area.y || y > 1080. {
                 continue;
             }
-            widgets::text(r, area.x, y, ROWS[row], H2, Weight::Semibold, TEXT);
+            widgets::text(r, area.x, y, ROWS[row], H2, Weight::Semibold, TEXT());
             let line = Rect::new(area.x, y + 60., area.w, row_h - 80.);
             let count = self.len(row);
             let column = self.columns[row].min(count.saturating_sub(1));

@@ -1,6 +1,7 @@
 //! Poster cache: downloads and decodes on the image pool, uploads a few per frame, and
 //! forgets the least recently drawn when it grows.
 use super::jobs::{Jobs, Ticket};
+use super::widgets;
 use crate::core::{config::ServiceConfig, http::KeyAuth};
 use crate::domain::api::get_bytes;
 use crate::graphics::renderer::{Renderer, Texture};
@@ -25,7 +26,7 @@ struct Decoded {
 enum Slot {
     Loading(Ticket<Result<Decoded, String>>),
     Decoded(Decoded),
-    Ready(Texture),
+    Ready(Texture, f32),
     Failed,
 }
 
@@ -114,7 +115,10 @@ impl Images {
         if let Some((slot, used)) = self.slots.get_mut(key) {
             *used = self.frame;
             return match slot {
-                Slot::Ready(texture) => Some(*texture),
+                Slot::Ready(texture, shown) => Some(Texture {
+                    alpha: (shown.min(1.) * 255.) as u8,
+                    ..*texture
+                }),
                 _ => None,
             };
         }
@@ -137,6 +141,8 @@ impl Images {
     pub fn frame(&mut self, jobs: &mut Jobs, renderer: &mut Renderer) {
         self.frame += 1;
         let mut uploads = 0;
+        // A fifth of a second from placeholder to picture.
+        let step = widgets::frame_dt().min(0.05) / 0.2;
         for (slot, _) in self.slots.values_mut() {
             if let Slot::Loading(ticket) = slot
                 && let Some(result) = jobs.take(ticket)
@@ -150,8 +156,12 @@ impl Images {
                 && let Slot::Decoded(d) = slot
             {
                 let texture = renderer.upload(d.width, d.height, &d.rgba);
-                *slot = Slot::Ready(texture);
+                *slot = Slot::Ready(texture, if widgets::motion() { 0. } else { 1. });
                 uploads += 1;
+            } else if let Slot::Ready(_, shown) = slot
+                && *shown < 1.
+            {
+                *shown = (*shown + step).min(1.);
             }
         }
         if self.slots.len() > LIMIT {
@@ -165,7 +175,7 @@ impl Images {
                 .collect();
             ready.sort_by_key(|(_, used)| *used);
             for (key, _) in ready.into_iter().take(self.slots.len() - LIMIT) {
-                if let Some((Slot::Ready(texture), _)) = self.slots.remove(&key) {
+                if let Some((Slot::Ready(texture, _), _)) = self.slots.remove(&key) {
                     renderer.delete(texture);
                 }
             }

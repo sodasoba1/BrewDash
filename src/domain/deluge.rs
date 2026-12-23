@@ -1,6 +1,6 @@
 //! Deluge over its Web UI JSON-RPC (`POST /json`): transfer speeds and the torrent list.
 //!
-//! Read-only. The Web UI has one password and no username. `auth.login` answers `true` and sets
+//! Reading, plus pause, resume and remove. The Web UI has one password and no username. `auth.login` answers `true` and sets
 //! a `_session_id` cookie, which is kept in memory only (per server and password) and renewed
 //! once when it expires. The Web UI must already be connected to a daemon: BrewDash never
 //! changes that.
@@ -237,6 +237,32 @@ fn limit(v: &Value, key: &str) -> u64 {
     if kib > 0. { (kib * 1024.) as u64 } else { 0 }
 }
 
+/// Pauses one torrent, or the whole session when `id` is `None` (Deluge 2 method names).
+pub fn pause(t: &dyn Transport, c: &ServiceConfig, id: Option<&str>) -> ApiResult<()> {
+    match id {
+        Some(id) => call(t, c, "core.pause_torrents", json!([[id]])),
+        None => call(t, c, "core.pause_session", json!([])),
+    }
+    .map(|_| ())
+}
+
+/// Resumes one torrent, or the whole session when `id` is `None`.
+pub fn resume(t: &dyn Transport, c: &ServiceConfig, id: Option<&str>) -> ApiResult<()> {
+    match id {
+        Some(id) => call(t, c, "core.resume_torrents", json!([[id]])),
+        None => call(t, c, "core.resume_session", json!([])),
+    }
+    .map(|_| ())
+}
+
+/// Removes a torrent, with its data when `data` is set.
+pub fn remove(t: &dyn Transport, c: &ServiceConfig, id: &str, data: bool) -> ApiResult<()> {
+    match call(t, c, "core.remove_torrent", json!([id, data]))? {
+        Value::Bool(false) => Err(format!("{NAME} did not remove the torrent")),
+        _ => Ok(()),
+    }
+}
+
 pub fn parse_torrents(v: &Value) -> Vec<Torrent> {
     let Some(map) = v.as_object() else {
         return Vec::new();
@@ -357,6 +383,37 @@ pub fn test(t: &dyn Transport, c: &ServiceConfig) -> ApiResult<ConnState> {
     })
 }
 
+/// Something to do to one torrent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TorrentAct {
+    Recheck,
+    Reannounce,
+    Top,
+    Bottom,
+}
+
+pub fn act(t: &dyn Transport, c: &ServiceConfig, act: TorrentAct, id: &str) -> ApiResult<()> {
+    let method = match act {
+        TorrentAct::Recheck => "core.force_recheck",
+        TorrentAct::Reannounce => "core.force_reannounce",
+        TorrentAct::Top => "core.queue_top",
+        TorrentAct::Bottom => "core.queue_bottom",
+    };
+    call(t, c, method, json!([[id]])).map(|_| ())
+}
+
+/// Limits downloading to `kib` KiB/s; 0 removes the limit.
+pub fn set_download_limit(t: &dyn Transport, c: &ServiceConfig, kib: u32) -> ApiResult<()> {
+    let value = if kib == 0 { -1. } else { f64::from(kib) };
+    call(
+        t,
+        c,
+        "core.set_config",
+        json!([{ "max_download_speed": value }]),
+    )
+    .map(|_| ())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -475,6 +532,11 @@ mod tests {
                     "stats": {"download_rate":4096.0,"upload_rate":2048.0,
                               "max_download":-1.0,"max_upload":512.0,"num_connections":14}
                 }),
+                "core.pause_torrents"
+                | "core.resume_torrents"
+                | "core.pause_session"
+                | "core.resume_session"
+                | "core.remove_torrent" => json!(true),
                 other => panic!("unexpected method {other}"),
             };
             Ok(reply(
@@ -498,6 +560,21 @@ mod tests {
             password: "deluge".into(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn pause_resume_and_remove_call_the_deluge_2_methods() {
+        let (c, server) = (fresh(), Server::new());
+        pause(&server, &c, Some("aa")).unwrap();
+        resume(&server, &c, Some("aa")).unwrap();
+        pause(&server, &c, None).unwrap();
+        resume(&server, &c, None).unwrap();
+        remove(&server, &c, "aa", true).unwrap();
+        assert_eq!(server.count("core.pause_torrents"), 1);
+        assert_eq!(server.count("core.resume_torrents"), 1);
+        assert_eq!(server.count("core.pause_session"), 1);
+        assert_eq!(server.count("core.resume_session"), 1);
+        assert_eq!(server.count("core.remove_torrent"), 1);
     }
 
     #[test]

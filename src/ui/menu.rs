@@ -128,13 +128,13 @@ impl Screen for Menu {
     }
 
     fn draw(&mut self, r: &mut Renderer, ctx: &mut Ctx) {
-        r.fill(Rect::new(0., 0., 1920., 1080.), BG.alpha(0.7));
+        r.fill(SHADE, BG().alpha(0.7));
         let w = 760.;
         let header = if self.subtitle.is_empty() { 100. } else { 140. };
         let list_h = (self.items.len() as f32 * ROW).min(1080. - 240. - header);
         let h = header + list_h + 40.;
         let panel = Rect::new((1920. - w) / 2., (1080. - h) / 2., w, h);
-        r.rounded(panel, 24., PANEL);
+        r.rounded(panel, 24., PANEL());
         widgets::fitted(
             r,
             panel.x + 40.,
@@ -142,7 +142,7 @@ impl Screen for Menu {
             &self.title,
             H2,
             Weight::Semibold,
-            TEXT,
+            TEXT(),
             w - 80.,
         );
         if !self.subtitle.is_empty() {
@@ -153,7 +153,7 @@ impl Screen for Menu {
                 &self.subtitle,
                 SMALL,
                 Weight::Regular,
-                MUTED,
+                MUTED(),
                 w - 80.,
             );
         }
@@ -174,14 +174,14 @@ impl Screen for Menu {
             crate::ui::hit(row, crate::ui::zone::MENU, i);
             let focused = i == self.focus;
             if focused {
-                r.rounded(row, 14., PANEL_HI);
+                widgets::pill(r, row, 14., PANEL_HI());
             }
             if !item.icon.is_empty() {
                 ctx.icons.draw(
                     r,
                     item.icon,
                     Rect::new(row.x + 20., row.y + 16., 32., 32.),
-                    if focused { TEXT } else { MUTED },
+                    if focused { TEXT() } else { MUTED() },
                 );
             }
             widgets::fitted(
@@ -191,7 +191,7 @@ impl Screen for Menu {
                 &item.label,
                 BODY,
                 Weight::Semibold,
-                if focused { TEXT } else { MUTED },
+                if focused { TEXT() } else { MUTED() },
                 row.w - 140.,
             );
             if item.checked {
@@ -199,7 +199,7 @@ impl Screen for Menu {
                     r,
                     "checkmark-outline",
                     Rect::new(row.right() - 56., row.y + 16., 32., 32.),
-                    ACCENT,
+                    ACCENT(),
                 );
             }
         }

@@ -23,6 +23,9 @@ use crate::ui::{
     widgets::{self, Scroll},
 };
 
+/// What a DNS card shows: its status line, three numbers with labels, and the day chart.
+type DnsView = (String, [(String, &'static str); 3], Vec<(f64, f64)>);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Card {
     /// Search bar and shortcut buttons.
@@ -33,22 +36,30 @@ enum Card {
     Nzbget,
     /// Pi-hole's numbers and query chart.
     Pihole,
+    /// AdGuard Home's numbers and query chart.
+    Adguard,
+    /// Technitium DNS Server's numbers and query chart.
+    Technitium,
     Airing,
     Recent,
     Coming,
     Missing,
     Requests,
     Online(Row),
+    /// A generic card for an applet without a hand-drawn one.
+    Svc(ServiceKind),
     Setup(ServiceKind),
 }
 
 impl Card {
     /// The default order; the user can move and hide cards (Setup cards always come last).
-    const DEFAULT: [Card; 19] = [
+    const DEFAULT: [Card; 34] = [
         Card::Quick,
         Card::Sabnzbd,
         Card::Nzbget,
         Card::Pihole,
+        Card::Adguard,
+        Card::Technitium,
         Card::Airing,
         Card::Recent,
         Card::Requests,
@@ -64,6 +75,19 @@ impl Card {
         Card::Online(Row::Anime(AniList::Trending)),
         Card::Online(Row::Anime(AniList::ThisSeason)),
         Card::Missing,
+        Card::Svc(ServiceKind::Qbittorrent),
+        Card::Svc(ServiceKind::Transmission),
+        Card::Svc(ServiceKind::Deluge),
+        Card::Svc(ServiceKind::Prowlarr),
+        Card::Svc(ServiceKind::Tautulli),
+        Card::Svc(ServiceKind::Bazarr),
+        Card::Svc(ServiceKind::UptimeKuma),
+        Card::Svc(ServiceKind::Dashdot),
+        Card::Svc(ServiceKind::Myspeed),
+        Card::Svc(ServiceKind::Blocky),
+        Card::Svc(ServiceKind::Prometheus),
+        Card::Svc(ServiceKind::Grafana),
+        Card::Svc(ServiceKind::Numa),
     ];
 
     fn key(self) -> &'static str {
@@ -72,12 +96,15 @@ impl Card {
             Card::Sabnzbd => "sabnzbd",
             Card::Nzbget => "nzbget",
             Card::Pihole => "pihole",
+            Card::Adguard => "adguard",
+            Card::Technitium => "technitium",
             Card::Airing => "airing",
             Card::Recent => "recent",
             Card::Coming => "coming",
             Card::Missing => "missing",
             Card::Requests => "requests",
             Card::Online(row) => row.key(),
+            Card::Svc(kind) => kind.key(),
             Card::Setup(_) => "setup",
         }
     }
@@ -88,12 +115,15 @@ impl Card {
             Card::Sabnzbd => "SABnzbd downloads",
             Card::Nzbget => "NZBGet downloads",
             Card::Pihole => "Pi-hole",
+            Card::Adguard => "AdGuard Home",
+            Card::Technitium => "Technitium DNS",
             Card::Airing => "Airing next",
             Card::Recent => "Recently downloaded",
             Card::Coming => "Coming soon",
             Card::Missing => "Missing movies",
             Card::Requests => "Pending requests",
             Card::Online(row) => row.title(),
+            Card::Svc(kind) => kind.name(),
             Card::Setup(_) => "Set up",
         }
     }
@@ -113,7 +143,7 @@ impl Card {
                 .dashboard_half
                 .get(card.key())
                 .copied()
-                .unwrap_or(card.was_downloads()),
+                .unwrap_or(card.was_downloads() || matches!(card, Card::Svc(_))),
         }
     }
 
@@ -171,7 +201,29 @@ fn move_target(i: usize, lines: &[Vec<usize>], key: Key) -> Option<usize> {
 }
 
 /// Most cards the dashboard keeps a column and scroll position for.
-const SLOTS: usize = 32;
+const SLOTS: usize = 48;
+
+/// One value per card position (arrays of this size have no `Default`).
+struct Slots<T>(Vec<T>);
+
+impl<T: Default> Default for Slots<T> {
+    fn default() -> Self {
+        Self((0..SLOTS).map(|_| T::default()).collect())
+    }
+}
+
+impl<T> std::ops::Index<usize> for Slots<T> {
+    type Output = T;
+    fn index(&self, i: usize) -> &T {
+        &self.0[i]
+    }
+}
+
+impl<T> std::ops::IndexMut<usize> for Slots<T> {
+    fn index_mut(&mut self, i: usize) -> &mut T {
+        &mut self.0[i]
+    }
+}
 
 /// How far ahead the "Airing next" card looks.
 const AIRING_DAYS: i64 = 14;
@@ -197,8 +249,8 @@ pub struct Recent {
 #[derive(Default)]
 pub struct Dashboard {
     focus: usize,
-    columns: [usize; SLOTS],
-    row_scroll: [Scroll; SLOTS],
+    columns: Slots<usize>,
+    row_scroll: Slots<Scroll>,
     scroll: Scroll,
     queue: Loader<Queue>,
     stats: Loader<ServerStats>,
@@ -211,7 +263,10 @@ pub struct Dashboard {
         crate::domain::pihole::Overview,
     )>,
     nzbget: Loader<crate::domain::nzbget::Overview>,
+    adguard: Loader<crate::domain::adguard::Overview>,
+    technitium: Loader<crate::domain::technitium::Overview>,
     coming: Loader<Vec<radarr::Movie>>,
+    svc: Vec<(ServiceKind, Loader<super::cards::CardData>)>,
     online: Online,
     /// While a card is being moved: every card in its current order (hidden ones included),
     /// and the card itself. OK keeps the order, Back puts it back.
@@ -248,11 +303,14 @@ impl Dashboard {
                 Card::Sabnzbd => has(ServiceKind::Sabnzbd),
                 Card::Nzbget => has(ServiceKind::Nzbget),
                 Card::Pihole => has(ServiceKind::Pihole),
+                Card::Adguard => has(ServiceKind::Adguard),
+                Card::Technitium => has(ServiceKind::Technitium),
                 Card::Airing => has(ServiceKind::Sonarr),
                 Card::Recent => arr,
                 Card::Coming | Card::Missing => has(ServiceKind::Radarr),
                 Card::Requests => has(ServiceKind::Seerr),
                 Card::Online(row) => Online::available(*row, ctx),
+                Card::Svc(kind) => has(*kind),
                 Card::Setup(_) => false,
             })
             .collect();
@@ -535,7 +593,12 @@ fn next_release(m: &radarr::Movie, from: &str) -> Option<String> {
 
 fn card_height(card: Card) -> f32 {
     match card {
-        Card::Sabnzbd | Card::Nzbget | Card::Pihole => 380.,
+        Card::Sabnzbd
+        | Card::Nzbget
+        | Card::Pihole
+        | Card::Adguard
+        | Card::Technitium
+        | Card::Svc(_) => 380.,
         Card::Quick => 236.,
         Card::Airing
         | Card::Recent
@@ -649,8 +712,8 @@ impl Dashboard {
             let col = (rect.w - 60.) / 2.;
             for (n, (value, label)) in stats.iter().enumerate() {
                 let x = rect.x + 30. + n as f32 * col;
-                widgets::fitted(r, x, body, value, H2, Weight::Semibold, TEXT, col - 10.);
-                widgets::text(r, x, body + 44., label, SMALL, Weight::Regular, MUTED);
+                widgets::fitted(r, x, body, value, H2, Weight::Semibold, TEXT(), col - 10.);
+                widgets::text(r, x, body + 44., label, SMALL, Weight::Regular, MUTED());
             }
             let room = ((rect.bottom() - body - 110.) / 50.).floor().max(0.) as usize;
             for (n, g) in o.queue.iter().take(room).enumerate() {
@@ -662,7 +725,7 @@ impl Dashboard {
                     &g.name,
                     SMALL,
                     Weight::Regular,
-                    TEXT,
+                    TEXT(),
                     rect.w - 150.,
                 );
                 widgets::text_right(
@@ -672,7 +735,7 @@ impl Dashboard {
                     &format!("{:.0}%", g.progress * 100.),
                     SMALL,
                     Weight::Semibold,
-                    MUTED,
+                    MUTED(),
                 );
             }
         }
@@ -718,9 +781,9 @@ impl Dashboard {
                     value,
                     H2,
                     Weight::Semibold,
-                    if n == 1 { RED } else { TEXT },
+                    if n == 1 { RED() } else { TEXT() },
                 );
-                widgets::text(r, x, body + 44., label, SMALL, Weight::Regular, MUTED);
+                widgets::text(r, x, body + 44., label, SMALL, Weight::Regular, MUTED());
             }
             super::pihole::chart(
                 r,
@@ -741,6 +804,157 @@ impl Dashboard {
             false,
             self.pihole.error.as_deref(),
             true,
+        );
+    }
+
+    /// The DNS card shared by AdGuard Home and Technitium: three numbers and a day chart.
+    fn draw_dns(
+        &self,
+        r: &mut Renderer,
+        ctx: &mut Ctx,
+        rect: Rect,
+        name: &str,
+        view: Option<DnsView>,
+        error: Option<&str>,
+    ) {
+        let title = view.as_ref().map_or("Loading…".to_owned(), |v| v.0.clone());
+        let body = widgets::card(
+            r,
+            ctx.icons,
+            rect,
+            "shield-checkmark-outline",
+            &format!("From {name}"),
+            &title,
+        );
+        if let Some((_, stats, history)) = &view {
+            let col = (rect.w - 60.) / 3.;
+            for (n, (value, label)) in stats.iter().enumerate() {
+                let x = rect.x + 30. + n as f32 * col;
+                let color = if n == 1 { RED() } else { TEXT() };
+                widgets::text(r, x, body, value, H2, Weight::Semibold, color);
+                widgets::text(r, x, body + 44., label, SMALL, Weight::Regular, MUTED());
+            }
+            super::stats::overlay_bars(
+                r,
+                Rect::new(
+                    rect.x + 30.,
+                    body + 96.,
+                    rect.w - 60.,
+                    rect.bottom() - body - 120.,
+                ),
+                history,
+                (BLUE().alpha(0.55), RED()),
+                1.,
+                |_| None,
+            );
+        }
+        widgets::status(r, ctx.icons, rect.x + 30., body, false, error, true);
+    }
+
+    fn draw_svc(&self, r: &mut Renderer, ctx: &mut Ctx, rect: Rect, kind: ServiceKind) {
+        let loader = self.svc.iter().find(|(k, _)| *k == kind).map(|(_, l)| l);
+        let data = loader.and_then(|l| l.data.as_ref());
+        let title = data.map_or("Loading…".to_owned(), |d| d.status.clone());
+        let body = widgets::card(
+            r,
+            ctx.icons,
+            rect,
+            super::settings::kind_icon(kind),
+            &format!("From {}", kind.name()),
+            &title,
+        );
+        if let Some(d) = data {
+            let col = (rect.w - 60.) / 3.;
+            for (n, (value, label, tone)) in d.stats.iter().enumerate() {
+                let x = rect.x + 30. + n as f32 * col;
+                let colour = if *tone == super::cards::Tone::Plain {
+                    TEXT()
+                } else {
+                    tone.colour()
+                };
+                widgets::text(r, x, body, value, H2, Weight::Semibold, colour);
+                widgets::text(r, x, body + 44., label, SMALL, Weight::Regular, MUTED());
+            }
+            for (n, (name, detail, tone)) in d.rows.iter().take(3).enumerate() {
+                let y = body + 110. + n as f32 * 44.;
+                let name_w = rect.w * 0.6 - 40.;
+                widgets::fitted(
+                    r,
+                    rect.x + 30.,
+                    y,
+                    name,
+                    SMALL,
+                    Weight::Regular,
+                    TEXT(),
+                    name_w,
+                );
+                widgets::fitted(
+                    r,
+                    rect.x + rect.w * 0.62,
+                    y,
+                    detail,
+                    SMALL,
+                    Weight::Regular,
+                    tone.colour(),
+                    rect.w * 0.38 - 30.,
+                );
+            }
+        }
+        let error = loader.and_then(|l| l.error.as_deref());
+        widgets::status(
+            r,
+            ctx.icons,
+            rect.x + 30.,
+            body,
+            false,
+            error,
+            data.is_some(),
+        );
+    }
+
+    fn draw_adguard(&self, r: &mut Renderer, ctx: &mut Ctx, rect: Rect) {
+        let view = self.adguard.data.as_ref().map(|o| {
+            let s = &o.summary;
+            (
+                super::adguard::status_label(o).0,
+                [
+                    (s.queries.to_string(), "Queries today"),
+                    (s.blocked.to_string(), "Blocked"),
+                    (format!("{:.1}%", s.percent), "Blocked share"),
+                ],
+                o.history.iter().map(|h| (h.0 as f64, h.1 as f64)).collect(),
+            )
+        });
+        self.draw_dns(
+            r,
+            ctx,
+            rect,
+            "AdGuard Home",
+            view,
+            self.adguard.error.as_deref(),
+        );
+    }
+
+    fn draw_technitium(&self, r: &mut Renderer, ctx: &mut Ctx, rect: Rect) {
+        let view = self.technitium.data.as_ref().map(|o| {
+            let s = &o.summary;
+            (
+                super::technitium::status_label(o).0,
+                [
+                    (s.queries.to_string(), "Queries, 24 h"),
+                    (s.blocked.to_string(), "Blocked"),
+                    (format!("{:.1}%", s.percent), "Blocked share"),
+                ],
+                o.history.iter().map(|h| (h.0 as f64, h.1 as f64)).collect(),
+            )
+        });
+        self.draw_dns(
+            r,
+            ctx,
+            rect,
+            "Technitium DNS",
+            view,
+            self.technitium.error.as_deref(),
         );
     }
 
@@ -832,6 +1046,41 @@ impl Screen for Dashboard {
         }
         super::pihole::load(ctx, &mut self.pihole, 30.);
         super::nzbget::load(ctx, &mut self.nzbget, 10.);
+        self.adguard.poll(ctx.jobs);
+        if ctx.configured(ServiceKind::Adguard) && self.adguard.due(ctx.jobs, ctx.time, 30.) {
+            let c = ctx.config(ServiceKind::Adguard).clone();
+            self.adguard.request(ctx.jobs, ctx.time, move |t| {
+                crate::domain::adguard::overview(t, &c)
+            });
+        }
+        self.technitium.poll(ctx.jobs);
+        if ctx.configured(ServiceKind::Technitium) && self.technitium.due(ctx.jobs, ctx.time, 30.) {
+            let c = ctx.config(ServiceKind::Technitium).clone();
+            self.technitium.request(ctx.jobs, ctx.time, move |t| {
+                crate::domain::technitium::overview(t, &c)
+            });
+        }
+        for kind in Card::DEFAULT.iter().filter_map(|c| match c {
+            Card::Svc(k) => Some(*k),
+            _ => None,
+        }) {
+            let at = match self.svc.iter().position(|(k, _)| *k == kind) {
+                Some(at) => at,
+                None => {
+                    self.svc.push((kind, Loader::default()));
+                    self.svc.len() - 1
+                }
+            };
+            let loader = &mut self.svc[at].1;
+            loader.poll(ctx.jobs);
+            let shown = ctx.configured(kind) && !Card::Svc(kind).hidden(ctx.settings);
+            if shown && loader.due(ctx.jobs, ctx.time, 15.) {
+                let c = ctx.config(kind).clone();
+                loader.request(ctx.jobs, ctx.time, move |t| {
+                    super::cards::fetch(kind, t, &c)
+                });
+            }
+        }
         self.coming.poll(ctx.jobs);
         // Only rows shown on the dashboard are fetched.
         let wanted: Vec<Row> = self
@@ -965,6 +1214,9 @@ impl Screen for Dashboard {
                     Card::Sabnzbd => Action::Go(Section::Sabnzbd),
                     Card::Nzbget => Action::Go(Section::Nzbget),
                     Card::Pihole => Action::Go(Section::Pihole),
+                    Card::Adguard => Action::Go(Section::Adguard),
+                    Card::Technitium => Action::Go(Section::Technitium),
+                    Card::Svc(kind) => Section::of(kind).map_or(Action::None, Action::Go),
                     Card::Airing => match self.airing.data.as_ref().and_then(|e| e.get(index)) {
                         Some(e) => Action::Push(Box::new(SeriesDetail::by_id(
                             e.series_id,
@@ -1072,7 +1324,7 @@ impl Screen for Dashboard {
             &clock,
             H2,
             Weight::Regular,
-            MUTED,
+            MUTED(),
         );
 
         r.push_clip(Rect::new(
@@ -1105,11 +1357,14 @@ impl Screen for Dashboard {
                 Card::Sabnzbd => self.draw_sabnzbd(r, ctx, rect),
                 Card::Nzbget => self.draw_nzbget(r, ctx, rect),
                 Card::Pihole => self.draw_pihole(r, ctx, rect),
+                Card::Adguard => self.draw_adguard(r, ctx, rect),
+                Card::Technitium => self.draw_technitium(r, ctx, rect),
+                Card::Svc(kind) => self.draw_svc(r, ctx, rect, *kind),
                 Card::Quick => {
-                    r.gradient(rect, RADIUS, CARD_TOP, CARD_BOTTOM);
+                    r.gradient(rect, RADIUS, CARD_TOP(), CARD_BOTTOM());
                     let bar = Rect::new(rect.x + 30., rect.y + 30., rect.w - 60., 80.);
                     let on_bar = focused && column == 0;
-                    r.rounded(bar, bar.h / 2., if on_bar { PANEL_HI } else { PANEL });
+                    r.rounded(bar, bar.h / 2., if on_bar { PANEL_HI() } else { PANEL() });
                     if on_bar {
                         widgets::focus_ring(r, bar, bar.h / 2.);
                     }
@@ -1118,7 +1373,7 @@ impl Screen for Dashboard {
                         r,
                         "search-outline",
                         Rect::new(bar.x + 32., bar.y + 20., 40., 40.),
-                        MUTED,
+                        MUTED(),
                     );
                     widgets::text(
                         r,
@@ -1127,7 +1382,7 @@ impl Screen for Dashboard {
                         "Search your movies, series and what is new",
                         BODY,
                         Weight::Regular,
-                        MUTED,
+                        MUTED(),
                     );
                     let paused = self.queue.data.as_ref().is_some_and(|q| q.paused);
                     let mut x = rect.x + 30.;
@@ -1335,7 +1590,7 @@ impl Screen for Dashboard {
                         "Press OK to go to settings.",
                         BODY,
                         Weight::Regular,
-                        MUTED,
+                        MUTED(),
                     );
                 }
             }
@@ -1356,14 +1611,14 @@ impl Screen for Dashboard {
                 place.w,
                 place.h,
             );
-            r.border(rect.inset(-8.), RADIUS + 8., 4., ACCENT);
+            r.border(rect.inset(-8.), RADIUS + 8., 4., ACCENT());
             let label = format!(
                 "Moving {}: the arrows move it, OK places it, Back cancels",
                 card.label()
             );
             let w = r.measure(&label, BODY, Weight::Semibold) + 80.;
             let bar = Rect::new(CONTENT.x + (CONTENT.w - w) / 2., 1080. - 30., w, 64.);
-            r.rounded(bar, 32., ACCENT);
+            r.rounded(bar, 32., ACCENT());
             widgets::text(
                 r,
                 bar.x + 40.,
@@ -1371,7 +1626,7 @@ impl Screen for Dashboard {
                 &label,
                 BODY,
                 Weight::Semibold,
-                BG,
+                BG(),
             );
         }
     }
@@ -1380,6 +1635,33 @@ impl Screen for Dashboard {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn card_keys_are_unique_and_every_applet_has_a_card() {
+        let mut keys: Vec<&str> = Card::DEFAULT.iter().map(|c| c.key()).collect();
+        keys.sort_unstable();
+        let before = keys.len();
+        keys.dedup();
+        assert_eq!(before, keys.len(), "a card key is used twice");
+        assert!(Card::DEFAULT.len() <= SLOTS, "more cards than slots");
+        let has_card = |kind: ServiceKind| {
+            Card::DEFAULT.iter().any(|c| match c {
+                Card::Svc(k) => *k == kind,
+                Card::Sabnzbd => kind == ServiceKind::Sabnzbd,
+                Card::Nzbget => kind == ServiceKind::Nzbget,
+                Card::Pihole => kind == ServiceKind::Pihole,
+                Card::Adguard => kind == ServiceKind::Adguard,
+                Card::Technitium => kind == ServiceKind::Technitium,
+                Card::Airing => kind == ServiceKind::Sonarr,
+                Card::Coming | Card::Missing => kind == ServiceKind::Radarr,
+                Card::Requests => kind == ServiceKind::Seerr,
+                _ => false,
+            })
+        };
+        for kind in ServiceKind::ALL {
+            assert!(has_card(kind), "{} has no dashboard card", kind.name());
+        }
+    }
 
     #[test]
     fn a_moving_card_steps_sideways_and_jumps_lines() {

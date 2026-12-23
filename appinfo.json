@@ -1,6 +1,6 @@
 {
   "id": "app.brewdash.soda",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "vendor": "sodasoba1",
   "type": "native",
   "main": "brewdash",
@@ -10,6 +10,6 @@
   "appDescription": "SABnzbd, Radarr, Sonarr and Seerr on your TV.",
   "resolution": "1920x1080",
   "nativeLifeCycleInterfaceVersion": 2,
-  "iconColor": "#370681",
+  "iconColor": "#0f1115",
   "bgColor": "#0f1115"
 }

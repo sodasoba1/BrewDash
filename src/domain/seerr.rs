@@ -5,6 +5,11 @@ use crate::core::{
     http::{KeyAuth, Method, Transport},
 };
 use serde_json::{Value, json};
+use std::{
+    collections::HashMap,
+    sync::{LazyLock, Mutex},
+    time::{Duration, Instant},
+};
 
 const NAME: &str = "Seerr";
 
@@ -239,6 +244,80 @@ pub fn details(
     })
 }
 
+/// Review scores Seerr passes through from Rotten Tomatoes and IMDb. Each is absent when unknown.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Ratings {
+    /// Tomatometer, 0-100.
+    pub critics: Option<i64>,
+    /// Popcornmeter, 0-100.
+    pub audience: Option<i64>,
+    /// IMDb, 0-10 (movies only: Seerr has no IMDb score for series).
+    pub imdb: Option<f64>,
+}
+
+impl Ratings {
+    pub fn is_empty(&self) -> bool {
+        self.critics.is_none() && self.audience.is_none() && self.imdb.is_none()
+    }
+}
+
+/// Reads both shapes: movies nest `rt` and `imdb`, series send the Rotten Tomatoes fields flat.
+fn parse_ratings(json: &Value) -> Ratings {
+    let rt = json.get("rt").unwrap_or(json);
+    let percent = |key: &str| {
+        rt.get(key)
+            .and_then(Value::as_f64)
+            .map(|n| n.clamp(0., 100.).round() as i64)
+    };
+    Ratings {
+        critics: percent("criticsScore"),
+        audience: percent("audienceScore"),
+        imdb: json
+            .pointer("/imdb/criticsScore")
+            .and_then(Value::as_f64)
+            .filter(|n| *n > 0.),
+    }
+}
+
+const RATINGS_TTL: Duration = Duration::from_secs(12 * 3600);
+const RATINGS_CAP: usize = 512;
+
+type RatingsCache = HashMap<(&'static str, i64), (Instant, Ratings)>;
+
+/// Scores change slowly, so they are kept for the session: each title is asked for once per
+/// 12 hours however often its page is opened. Nothing is written to disk.
+static RATINGS: LazyLock<Mutex<RatingsCache>> = LazyLock::new(Mutex::default);
+
+/// Fetched on a title's page only (never per poster). Movies use `ratingscombined`, falling back
+/// to `ratings` (Rotten Tomatoes only) on Seerr versions that lack it; series use `ratings`.
+pub fn ratings(
+    t: &dyn Transport,
+    c: &ServiceConfig,
+    kind: MediaType,
+    tmdb_id: i64,
+) -> ApiResult<Ratings> {
+    let key = (kind.key(), tmdb_id);
+    if let Ok(cache) = RATINGS.lock()
+        && let Some((at, hit)) = cache.get(&key)
+        && at.elapsed() < RATINGS_TTL
+    {
+        return Ok(hit.clone());
+    }
+    let json = match kind {
+        MediaType::Movie => get(t, c, &format!("/movie/{tmdb_id}/ratingscombined"))
+            .or_else(|_| get(t, c, &format!("/movie/{tmdb_id}/ratings")))?,
+        MediaType::Tv => get(t, c, &format!("/tv/{tmdb_id}/ratings"))?,
+    };
+    let found = parse_ratings(&json);
+    if let Ok(mut cache) = RATINGS.lock() {
+        if cache.len() >= RATINGS_CAP {
+            cache.clear();
+        }
+        cache.insert(key, (Instant::now(), found.clone()));
+    }
+    Ok(found)
+}
+
 /// `seasons` is ignored for movies; an empty list requests every season of a series.
 pub fn request(
     t: &dyn Transport,
@@ -347,6 +426,11 @@ pub fn approve(t: &dyn Transport, c: &ServiceConfig, id: i64) -> ApiResult<()> {
 
 pub fn decline(t: &dyn Transport, c: &ServiceConfig, id: i64) -> ApiResult<()> {
     send(t, c, Method::Post, &format!("/request/{id}/decline"), None).map(|_| ())
+}
+
+/// Sends a failed request to Radarr or Sonarr again.
+pub fn retry(t: &dyn Transport, c: &ServiceConfig, id: i64) -> ApiResult<()> {
+    send(t, c, Method::Post, &format!("/request/{id}/retry"), None).map(|_| ())
 }
 
 pub fn delete_request(t: &dyn Transport, c: &ServiceConfig, id: i64) -> ApiResult<()> {
@@ -489,6 +573,73 @@ mod tests {
             .unwrap();
         assert_eq!(body["seasons"], "all");
         request(&fake, &config(), MediaType::Movie, 2, &[1]).unwrap();
+    }
+
+    #[test]
+    fn movie_ratings_read_rt_and_imdb_and_are_cached() {
+        let fake = Fake::new().on(
+            Method::Get,
+            "/api/v1/movie/9101/ratingscombined",
+            200,
+            r#"{"rt":{"title":"A","criticsScore":85,"criticsRating":"Fresh","audienceScore":65,"audienceRating":"Upright"},
+            "imdb":{"title":"A","criticsScore":6.5}}"#,
+        );
+        let r = ratings(&fake, &config(), MediaType::Movie, 9101).unwrap();
+        assert_eq!(
+            (r.critics, r.audience, r.imdb),
+            (Some(85), Some(65), Some(6.5))
+        );
+        // A second look must not reach the server.
+        let again = ratings(&fake, &config(), MediaType::Movie, 9101).unwrap();
+        assert_eq!(again, r);
+        assert_eq!(fake.count(Method::Get, "/api/v1/movie/9101"), 1);
+    }
+
+    #[test]
+    fn older_servers_fall_back_to_rt_only_and_series_use_flat_scores() {
+        let fake = Fake::new()
+            .on(Method::Get, "/api/v1/movie/9102/ratingscombined", 404, "{}")
+            .on(
+                Method::Get,
+                "/api/v1/movie/9102/ratings",
+                200,
+                r#"{"criticsScore":40}"#,
+            )
+            .on(
+                Method::Get,
+                "/api/v1/tv/9103/ratings",
+                200,
+                r#"{"title":"S","criticsScore":91,"audienceScore":88}"#,
+            );
+        let movie = ratings(&fake, &config(), MediaType::Movie, 9102).unwrap();
+        assert_eq!(
+            (movie.critics, movie.audience, movie.imdb),
+            (Some(40), None, None)
+        );
+        let tv = ratings(&fake, &config(), MediaType::Tv, 9103).unwrap();
+        assert_eq!(
+            (tv.critics, tv.audience, tv.imdb),
+            (Some(91), Some(88), None)
+        );
+        assert!(Ratings::default().is_empty());
+    }
+
+    #[test]
+    fn ratings_errors_are_not_cached() {
+        let fake = Fake::new();
+        assert!(ratings(&fake, &config(), MediaType::Tv, 9104).is_err());
+        let fake = Fake::new().on(
+            Method::Get,
+            "/api/v1/tv/9104/ratings",
+            200,
+            r#"{"criticsScore":70}"#,
+        );
+        assert_eq!(
+            ratings(&fake, &config(), MediaType::Tv, 9104)
+                .unwrap()
+                .critics,
+            Some(70)
+        );
     }
 
     #[test]

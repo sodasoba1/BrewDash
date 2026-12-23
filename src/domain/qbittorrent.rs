@@ -440,6 +440,77 @@ pub fn test(t: &dyn Transport, c: &ServiceConfig) -> ApiResult<ConnState> {
     })
 }
 
+/// Something to do to one torrent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TorrentAct {
+    Recheck,
+    Reannounce,
+    Top,
+    Bottom,
+}
+
+pub fn act(t: &dyn Transport, c: &ServiceConfig, act: TorrentAct, hash: &str) -> ApiResult<()> {
+    let path = match act {
+        TorrentAct::Recheck => "/api/v2/torrents/recheck",
+        TorrentAct::Reannounce => "/api/v2/torrents/reannounce",
+        TorrentAct::Top => "/api/v2/torrents/topPrio",
+        TorrentAct::Bottom => "/api/v2/torrents/bottomPrio",
+    };
+    post(t, c, path, &[("hashes", hash)]).map_err(|e| {
+        // qBittorrent answers 409 when its queue is off.
+        if matches!(act, TorrentAct::Top | TorrentAct::Bottom) && e.contains("409") {
+            "Turn on torrent queueing in qBittorrent to change the order".into()
+        } else {
+            e
+        }
+    })
+}
+
+/// Limits downloading to `kib` KiB/s; 0 removes the limit.
+pub fn set_download_limit(t: &dyn Transport, c: &ServiceConfig, kib: u32) -> ApiResult<()> {
+    let limit = (u64::from(kib) * 1024).to_string();
+    post(
+        t,
+        c,
+        "/api/v2/transfer/setDownloadLimit",
+        &[("limit", &limit)],
+    )
+}
+
+/// The categories set up in qBittorrent, by name.
+pub fn categories(t: &dyn Transport, c: &ServiceConfig) -> ApiResult<Vec<String>> {
+    let response = send(
+        t,
+        c,
+        Method::Get,
+        "/api/v2/torrents/categories",
+        Body::None,
+        false,
+    )?;
+    let json = response
+        .json()
+        .ok_or_else(|| format!("{NAME} sent something that is not JSON"))?;
+    Ok(json
+        .as_object()
+        .map(|o| o.keys().cloned().collect())
+        .unwrap_or_default())
+}
+
+/// An empty name takes the torrent out of its category.
+pub fn set_category(
+    t: &dyn Transport,
+    c: &ServiceConfig,
+    hash: &str,
+    category: &str,
+) -> ApiResult<()> {
+    post(
+        t,
+        c,
+        "/api/v2/torrents/setCategory",
+        &[("hashes", hash), ("category", category)],
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

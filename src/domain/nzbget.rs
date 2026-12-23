@@ -153,6 +153,30 @@ pub fn call(
     result_of(&response, method)
 }
 
+/// Pauses or resumes all downloading (the queue itself is kept).
+pub fn set_paused(t: &dyn Transport, config: &ServiceConfig, paused: bool) -> ApiResult<()> {
+    let method = if paused {
+        "pausedownload"
+    } else {
+        "resumedownload"
+    };
+    expect_true(call(t, config, method, json!([]))?, method)
+}
+
+/// Limits the download speed to `kb_per_s` kilobytes a second; 0 removes the limit.
+pub fn set_rate(t: &dyn Transport, config: &ServiceConfig, kb_per_s: u32) -> ApiResult<()> {
+    expect_true(call(t, config, "rate", json!([kb_per_s]))?, "rate")
+}
+
+/// NZBGet answers `true` when it did what was asked.
+fn expect_true(result: Value, method: &str) -> ApiResult<()> {
+    if result.as_bool() == Some(false) {
+        Err(format!("{NAME} did not accept {method}"))
+    } else {
+        Ok(())
+    }
+}
+
 pub fn parse_status(v: &Value) -> Status {
     // `DownloadRate` is deprecated since 24.2 in favour of Lo/Hi; older servers only have it.
     let rate = if v.get("DownloadRateLo").is_some() {
@@ -286,6 +310,33 @@ pub fn test(t: &dyn Transport, config: &ServiceConfig) -> ApiResult<ConnState> {
     Ok(ConnState::Connected { version, api: None })
 }
 
+/// Something to do to one download or one line of the history.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Edit {
+    Pause,
+    Resume,
+    Top,
+    Bottom,
+    Delete,
+    Redownload,
+    Forget,
+}
+
+/// The three-argument form, which NZBGet has used since version 18.
+pub fn edit(t: &dyn Transport, config: &ServiceConfig, edit: Edit, id: i64) -> ApiResult<()> {
+    let command = match edit {
+        Edit::Pause => "GroupPause",
+        Edit::Resume => "GroupResume",
+        Edit::Top => "GroupMoveTop",
+        Edit::Bottom => "GroupMoveBottom",
+        Edit::Delete => "GroupDelete",
+        Edit::Redownload => "HistoryRedownload",
+        Edit::Forget => "HistoryDelete",
+    };
+    let result = call(t, config, "editqueue", json!([command, "", [id]]))?;
+    expect_true(result, "the change")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -299,6 +350,22 @@ mod tests {
             password: "secret".into(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn pause_and_rate_send_the_right_calls_and_report_refusals() {
+        let fake = Fake::new().on(Method::Post, "/jsonrpc", 200, r#"{"result":true}"#);
+        set_paused(&fake, &cfg(), true).unwrap();
+        set_paused(&fake, &cfg(), false).unwrap();
+        set_rate(&fake, &cfg(), 5120).unwrap();
+        let calls = fake.calls.lock().unwrap();
+        let bodies = format!("{calls:?}");
+        assert!(bodies.contains("pausedownload"));
+        assert!(bodies.contains("resumedownload"));
+        assert!(bodies.contains("5120"));
+        drop(calls);
+        let no = Fake::new().on(Method::Post, "/jsonrpc", 200, r#"{"result":false}"#);
+        assert!(set_rate(&no, &cfg(), 0).unwrap_err().contains("rate"));
     }
 
     #[test]
@@ -422,5 +489,14 @@ mod tests {
         let o = overview(&fake, &cfg()).unwrap();
         assert!(o.queue.is_empty());
         assert_eq!(o.version, "");
+    }
+
+    #[test]
+    fn edits_that_nzbget_refuses_are_errors() {
+        let c = cfg();
+        let yes = Fake::new().on(Method::Post, "/jsonrpc", 200, r#"{"result":true}"#);
+        edit(&yes, &c, Edit::Top, 3).unwrap();
+        let no = Fake::new().on(Method::Post, "/jsonrpc", 200, r#"{"result":false}"#);
+        assert!(edit(&no, &c, Edit::Delete, 3).is_err());
     }
 }

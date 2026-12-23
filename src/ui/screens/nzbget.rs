@@ -3,10 +3,140 @@ use super::common::{not_set_up, not_set_up_key};
 use crate::core::config::ServiceKind;
 use crate::domain::nzbget::{self, Group, HistoryItem, Overview};
 use crate::graphics::renderer::{Color, Rect, Renderer, Weight};
-use crate::ui::{Action, Ctx, Hit, Key, Screen, format, jobs::Loader, theme::*, widgets, zone};
+use crate::ui::{
+    Action, Ctx, Hit, Key, Screen, format,
+    jobs::Loader,
+    menu::{Item, Menu},
+    theme::*,
+    widgets, zone,
+};
 
 const KIND: ServiceKind = ServiceKind::Nzbget;
 const ROW: f32 = 76.;
+
+/// Runs one NZBGet action in the background and toasts `done` when it has finished.
+fn run(
+    ctx: &mut Ctx,
+    done: &str,
+    f: impl FnOnce(
+        &dyn crate::core::http::Transport,
+        &crate::core::config::ServiceConfig,
+    ) -> crate::domain::api::ApiResult<()>
+    + Send
+    + 'static,
+) -> Action {
+    let c = ctx.config(KIND).clone();
+    ctx.jobs.action(done, move |t| f(t, &c));
+    Action::None
+}
+
+/// Speed limits offered, in KB/s (0 = no limit).
+const LIMITS: [(u32, &str); 5] = [
+    (0, "No limit"),
+    (1024, "1 MB/s"),
+    (5120, "5 MB/s"),
+    (10240, "10 MB/s"),
+    (25600, "25 MB/s"),
+];
+
+fn options_menu(o: &Overview) -> Menu {
+    let paused = o.status.download_paused;
+    let current = o.status.limit / 1024;
+    let mut items = vec![if paused {
+        Item::new("Resume downloading", "play", |ctx| {
+            run(ctx, "Downloading resumed", |t, c| {
+                nzbget::set_paused(t, c, false)
+            })
+        })
+    } else {
+        Item::new("Pause downloading", "pause", |ctx| {
+            run(ctx, "Downloading paused", |t, c| {
+                nzbget::set_paused(t, c, true)
+            })
+        })
+    }];
+    for (kb, label) in LIMITS {
+        items.push(
+            Item::new(
+                format!("Speed: {label}"),
+                "speedometer-outline",
+                move |ctx| {
+                    run(ctx, "Speed limit set", move |t, c| {
+                        nzbget::set_rate(t, c, kb)
+                    })
+                },
+            )
+            .checked(u64::from(kb) == current),
+        );
+    }
+    Menu::new("NZBGet options", items)
+}
+
+/// One download in the queue.
+fn group_menu(g: &Group) -> Menu {
+    let (id, name) = (g.id, g.name.clone());
+    let paused = g.status == "PAUSED";
+    let mut items: Vec<Item> = [
+        if paused {
+            ("Resume", "play", "Resumed", nzbget::Edit::Resume)
+        } else {
+            ("Pause", "pause", "Paused", nzbget::Edit::Pause)
+        },
+        (
+            "Move to the top",
+            "arrow-up-outline",
+            "Moved to the top",
+            nzbget::Edit::Top,
+        ),
+        (
+            "Move to the bottom",
+            "arrow-down-outline",
+            "Moved to the bottom",
+            nzbget::Edit::Bottom,
+        ),
+    ]
+    .into_iter()
+    .map(|(label, icon, done, edit)| {
+        Item::new(label, icon, move |ctx| {
+            run(ctx, done, move |t, c| nzbget::edit(t, c, edit, id))
+        })
+    })
+    .collect();
+    items.push(Item::new("Delete", "trash-outline", move |_| {
+        Action::Push(Box::new(Menu::confirm(
+            format!("Delete {name}?"),
+            "Delete the download",
+            move |ctx| {
+                run(ctx, "Download deleted", move |t, c| {
+                    nzbget::edit(t, c, nzbget::Edit::Delete, id)
+                })
+            },
+        )))
+    }));
+    Menu::new(g.name.clone(), items).subtitle(format!(
+        "{} · {:.0}%",
+        nzbget::status_label(&g.status),
+        g.progress * 100.
+    ))
+}
+
+/// One line of the history.
+fn history_menu(h: &HistoryItem) -> Menu {
+    let id = h.id;
+    let items = vec![
+        Item::new("Download again", "refresh-outline", move |ctx| {
+            run(ctx, "Back in the queue", move |t, c| {
+                nzbget::edit(t, c, nzbget::Edit::Redownload, id)
+            })
+        }),
+        Item::new("Remove from the history", "trash-outline", move |ctx| {
+            run(ctx, "Removed from the history", move |t, c| {
+                nzbget::edit(t, c, nzbget::Edit::Forget, id)
+            })
+        }),
+    ];
+    Menu::new(h.name.clone(), items).subtitle(history_label(h))
+}
 
 pub fn load(ctx: &mut Ctx, loader: &mut Loader<Overview>, every: f64) {
     loader.poll(ctx.jobs);
@@ -20,16 +150,16 @@ pub fn load(ctx: &mut Ctx, loader: &mut Loader<Overview>, every: f64) {
 pub fn status_label(o: &Overview) -> (String, Color) {
     let s = &o.status;
     if s.download_paused {
-        ("Paused".into(), ORANGE)
+        ("Paused".into(), ORANGE())
     } else if s.quota_reached {
-        ("Quota reached".into(), RED)
+        ("Quota reached".into(), RED())
     } else if s.rate > 0 {
         (
             format!("Downloading · {}", format::speed(s.rate as f64)),
-            ACCENT,
+            ACCENT(),
         )
     } else {
-        ("Idle".into(), MUTED)
+        ("Idle".into(), MUTED())
     }
 }
 
@@ -48,10 +178,10 @@ fn uptime(seconds: u64) -> String {
 
 fn history_color(group: &str) -> Color {
     match group {
-        "SUCCESS" => ACCENT,
-        "WARNING" => ORANGE,
-        "FAILURE" => RED,
-        _ => MUTED,
+        "SUCCESS" => ACCENT(),
+        "WARNING" => ORANGE(),
+        "FAILURE" => RED(),
+        _ => MUTED(),
     }
 }
 
@@ -84,6 +214,7 @@ pub struct Nzbget {
     /// 0 = queue, 1 = history.
     list: usize,
     offset: [usize; 2],
+    scroll: [widgets::Scroll; 2],
 }
 
 impl Nzbget {
@@ -107,6 +238,12 @@ impl Screen for Nzbget {
         if !ctx.configured(KIND) {
             return hit.zone == zone::BUTTONS;
         }
+        let list = usize::from(hit.zone.wrapping_sub(zone::ROWS));
+        if list < 2 && hit.index < self.len(list) {
+            self.list = list;
+            self.offset[list] = hit.index;
+            return true;
+        }
         false
     }
 
@@ -119,6 +256,28 @@ impl Screen for Nzbget {
             Key::Left => self.list = 0,
             Key::Right => self.list = 1,
             Key::Back => return Action::FocusRail,
+            Key::Menu => {
+                if let Some(o) = self.data.data.as_ref() {
+                    return Action::Push(Box::new(options_menu(o)));
+                }
+            }
+            Key::Ok => {
+                let at = self.offset[self.list];
+                let menu = self.data.data.as_ref().and_then(|o| {
+                    if self.list == 0 {
+                        o.queue
+                            .get(at.min(o.queue.len().saturating_sub(1)))
+                            .map(group_menu)
+                    } else {
+                        o.history
+                            .get(at.min(o.history.len().saturating_sub(1)))
+                            .map(history_menu)
+                    }
+                });
+                if let Some(menu) = menu {
+                    return Action::Push(Box::new(menu));
+                }
+            }
             Key::Up => self.offset[self.list] = self.offset[self.list].saturating_sub(1),
             Key::Down => {
                 let last = self.len(self.list).saturating_sub(1);
@@ -174,7 +333,7 @@ impl Screen for Nzbget {
                 &format!("v{}", o.version),
                 SMALL,
                 Weight::Regular,
-                FAINT,
+                FAINT(),
             );
         }
         if let Some(error) = &self.data.error {
@@ -185,7 +344,7 @@ impl Screen for Nzbget {
                 error,
                 SMALL,
                 Weight::Regular,
-                RED,
+                RED(),
                 900.,
             );
         }
@@ -197,25 +356,25 @@ impl Screen for Nzbget {
             format::speed(s.limit as f64)
         };
         let tiles = [
-            (format::speed(s.rate as f64), "Speed", TEXT),
+            (format::speed(s.rate as f64), "Speed", TEXT()),
             (
                 format::bytes(s.remaining_mb as f64 * 1_048_576.),
                 "Left to download",
-                TEXT,
+                TEXT(),
             ),
             (
                 format::bytes(s.free_disk_mb as f64 * 1_048_576.),
                 "Free disk space",
-                TEXT,
+                TEXT(),
             ),
-            (o.queue.len().to_string(), "In the queue", TEXT),
-            (limit, "Speed limit", MUTED),
+            (o.queue.len().to_string(), "In the queue", TEXT()),
+            (limit, "Speed limit", MUTED()),
         ];
         let y = 160.;
         let w = (CONTENT.w - 4. * 20.) / 5.;
         for (i, (value, label, color)) in tiles.iter().enumerate() {
             let rect = Rect::new(CONTENT.x + i as f32 * (w + 20.), y, w, 110.);
-            r.gradient(rect, RADIUS, CARD_TOP, CARD_BOTTOM);
+            r.gradient(rect, RADIUS, CARD_TOP(), CARD_BOTTOM());
             widgets::fitted(
                 r,
                 rect.x + 26.,
@@ -233,7 +392,7 @@ impl Screen for Nzbget {
                 label,
                 SMALL,
                 Weight::Regular,
-                MUTED,
+                MUTED(),
                 w - 40.,
             );
         }
@@ -254,6 +413,7 @@ impl Screen for Nzbget {
             ));
         }
         notes.push(format!("Up {}", uptime(s.uptime_sec)));
+        notes.push("OK: item menu · hold OK: options".into());
         widgets::fitted(
             r,
             CONTENT.x,
@@ -261,7 +421,7 @@ impl Screen for Nzbget {
             &notes.join(" · "),
             SMALL,
             Weight::Regular,
-            MUTED,
+            MUTED(),
             CONTENT.w,
         );
 
@@ -288,7 +448,7 @@ impl Nzbget {
             "Queue",
         );
         if self.list == 0 {
-            r.rounded(Rect::new(card.x, card.y, 5., 40.), 2.5, ACCENT);
+            r.rounded(Rect::new(card.x, card.y, 5., 40.), 2.5, ACCENT());
         }
         if queue.is_empty() {
             widgets::text(
@@ -298,14 +458,23 @@ impl Nzbget {
                 "Nothing queued",
                 BODY,
                 Weight::Regular,
-                MUTED,
+                MUTED(),
             );
             return;
         }
-        let fit = ((card.bottom() - body - 16.) / ROW).floor().max(1.) as usize;
-        let start = self.offset[0].min(queue.len().saturating_sub(1));
-        for (n, g) in queue.iter().skip(start).take(fit).enumerate() {
-            let y = body - 6. + n as f32 * ROW;
+        let focus = (self.list == 0).then_some(self.offset[0]);
+        let rows = widgets::rows(
+            r,
+            card,
+            body,
+            ROW,
+            queue.len(),
+            0,
+            focus,
+            &mut self.scroll[0],
+        );
+        for (n, y) in rows {
+            let g = &queue[n];
             widgets::fitted(
                 r,
                 card.x + 30.,
@@ -313,7 +482,7 @@ impl Nzbget {
                 &g.name,
                 SMALL,
                 Weight::Semibold,
-                TEXT,
+                TEXT(),
                 card.w - 200.,
             );
             let mut sub = nzbget::status_label(&g.status).to_owned();
@@ -333,7 +502,7 @@ impl Nzbget {
                 &sub,
                 19.,
                 Weight::Regular,
-                MUTED,
+                MUTED(),
                 card.w - 200.,
             );
             widgets::text_right(
@@ -343,7 +512,7 @@ impl Nzbget {
                 &format!("{:.0}%", g.progress * 100.),
                 SMALL,
                 Weight::Semibold,
-                TEXT,
+                TEXT(),
             );
             widgets::text_right(
                 r,
@@ -352,32 +521,22 @@ impl Nzbget {
                 &format::bytes(g.size_mb as f64 * 1_048_576.),
                 19.,
                 Weight::Regular,
-                MUTED,
+                MUTED(),
             );
             widgets::progress(
                 r,
                 Rect::new(card.x + 30., y + 58., card.w - 60., 6.),
                 g.progress as f64,
-                ACCENT,
+                ACCENT(),
             );
         }
-        if queue.len() > start + fit {
-            widgets::text_right(
-                r,
-                card.right() - 30.,
-                card.y + 40.,
-                &format!("+{} more", queue.len() - start - fit),
-                SMALL,
-                Weight::Regular,
-                FAINT,
-            );
-        }
+        r.pop_clip();
     }
 
     fn draw_history(&mut self, r: &mut Renderer, ctx: &Ctx, card: Rect, o: &Overview) {
         let body = widgets::card(r, ctx.icons, card, "time-outline", "From NZBGet", "History");
         if self.list == 1 {
-            r.rounded(Rect::new(card.x, card.y, 5., 40.), 2.5, ACCENT);
+            r.rounded(Rect::new(card.x, card.y, 5., 40.), 2.5, ACCENT());
         }
         if let Some(error) = &o.history_error {
             widgets::fitted(
@@ -387,7 +546,7 @@ impl Nzbget {
                 error,
                 SMALL,
                 Weight::Regular,
-                RED,
+                RED(),
                 card.w - 60.,
             );
             return;
@@ -400,14 +559,23 @@ impl Nzbget {
                 "Nothing yet",
                 BODY,
                 Weight::Regular,
-                MUTED,
+                MUTED(),
             );
             return;
         }
-        let fit = ((card.bottom() - body - 16.) / ROW).floor().max(1.) as usize;
-        let start = self.offset[1].min(o.history.len().saturating_sub(1));
-        for (n, h) in o.history.iter().skip(start).take(fit).enumerate() {
-            let y = body - 6. + n as f32 * ROW;
+        let focus = (self.list == 1).then_some(self.offset[1]);
+        let rows = widgets::rows(
+            r,
+            card,
+            body,
+            ROW,
+            o.history.len(),
+            1,
+            focus,
+            &mut self.scroll[1],
+        );
+        for (n, y) in rows {
+            let h = &o.history[n];
             widgets::fitted(
                 r,
                 card.x + 30.,
@@ -415,7 +583,7 @@ impl Nzbget {
                 &h.name,
                 SMALL,
                 Weight::Semibold,
-                TEXT,
+                TEXT(),
                 card.w - 60.,
             );
             let mut sub = history_label(h);
@@ -434,5 +602,6 @@ impl Nzbget {
                 card.w - 60.,
             );
         }
+        r.pop_clip();
     }
 }

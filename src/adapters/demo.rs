@@ -74,6 +74,9 @@ impl Transport for DemoTransport {
                     headers.insert("trakt-api-key".into(), key.into());
                     headers.insert("trakt-api-version".into(), "2".into());
                 }
+                KeyAuth::Password => {
+                    drop(headers.insert("x-password".into(), key.into()));
+                }
                 KeyAuth::None => {}
             }
         }
@@ -81,6 +84,7 @@ impl Transport for DemoTransport {
             Method::Get => "GET",
             Method::Post => "POST",
             Method::Put => "PUT",
+            Method::Patch => "PATCH",
             Method::Delete => "DELETE",
         };
         call(&json!({ "method": method, "url": url, "headers": headers, "body": body }))
@@ -105,6 +109,7 @@ impl Transport for DemoTransport {
             Method::Get => "GET",
             Method::Post => "POST",
             Method::Put => "PUT",
+            Method::Patch => "PATCH",
             Method::Delete => "DELETE",
         };
         let body = match body {
