@@ -269,6 +269,8 @@ function sabnzbd(url) {
   const mode = url.searchParams.get('mode');
   if (url.searchParams.get('apikey') !== 'mock' && mode !== 'version') return { status: false, error: 'API Key Incorrect' };
   if (mode === 'version') return { version: '4.4.1' };
+  if (mode === 'get_cats') return { categories: ['*', 'movies', 'tv', 'software'] };
+  if (mode === 'retry_all') return { status: [] };
   if (mode === 'queue') {
     return {
       queue: {
@@ -343,7 +345,9 @@ function nzbget(rpc) {
 }
 
 // Prowlarr's v1 API: indexers, their status and statistics, and health.
-function prowlarr(url) {
+function prowlarr(url, method = 'GET') {
+  if (url.pathname === '/api/v1/indexer/testall' && method === 'POST') return {};
+  if (/^\/api\/v1\/indexer\/\d+$/.test(url.pathname) && method === 'PUT') return {};
   const names = [
     ['NZB Example', 'usenet', 'private', 25], ['Example Tracker', 'torrent', 'private', 25],
     ['Open Index', 'torrent', 'public', 30], ['Usenet Example', 'usenet', 'semiPrivate', 25],
@@ -379,7 +383,14 @@ function prowlarr(url) {
 
 // Bazarr's REST API: status, counters, wanted lists, providers and health. Most answers are
 // wrapped in `data`; the counters are not.
-function bazarr(url) {
+function bazarr(url, method = 'GET') {
+  if (url.pathname === '/api/system/tasks') {
+    if (method === 'POST') return {};
+    return { data: [
+      { job_id: 'update_series', name: 'Update Series', job_running: false },
+      { job_id: 'search_wanted_subtitles', name: 'Search for wanted subtitles', job_running: false },
+    ] };
+  }
   const english = { name: 'English', code2: 'en', code3: 'eng', forced: false, hi: false };
   const french = { name: 'French', code2: 'fr', code3: 'fra', forced: false, hi: false };
   const forced = { ...english, forced: true };
@@ -433,8 +444,8 @@ function tautulli(url) {
         stream_count: '2', stream_count_direct_play: 1, stream_count_direct_stream: 0, stream_count_transcode: 1,
         total_bandwidth: 11200, wan_bandwidth: 4200, lan_bandwidth: 7000,
         sessions: [
-          { friendly_name: 'Alex', user: 'alex', full_title: 'Example Show - S02E04 - The Long Way', state: 'playing', progress_percent: '42', transcode_decision: 'direct play', player: 'Living room TV', bandwidth: '7000' },
-          { friendly_name: 'Sam', user: 'sam', full_title: 'Sample Film', state: 'paused', progress_percent: '77', transcode_decision: 'transcode', player: 'Phone', bandwidth: '4200' },
+          { session_id: 'mock1', friendly_name: 'Alex', user: 'alex', full_title: 'Example Show - S02E04 - The Long Way', state: 'playing', progress_percent: '42', transcode_decision: 'direct play', player: 'Living room TV', bandwidth: '7000' },
+          { session_id: 'mock2', friendly_name: 'Sam', user: 'sam', full_title: 'Sample Film', state: 'paused', progress_percent: '77', transcode_decision: 'transcode', player: 'Phone', bandwidth: '4200' },
         ],
       });
     case 'get_history': {
@@ -477,7 +488,8 @@ function qbittorrent(url, method, headers, form) {
   if (p === '/api/v2/app/version') return text('v5.3.0');
   if (p === '/api/v2/app/webapiVersion') return text('2.12.0');
   if (p === '/api/v2/transfer/speedLimitsMode') return text('0');
-  if (method === 'POST' && /^\/api\/v2\/(torrents\/(stop|start|pause|resume|delete)|transfer\/toggleSpeedLimitsMode)$/.test(p)) return text('');
+  if (method === 'POST' && /^\/api\/v2\/(torrents\/(stop|start|pause|resume|delete|recheck|reannounce|topPrio|bottomPrio|setCategory)|transfer\/(toggleSpeedLimitsMode|setDownloadLimit))$/.test(p)) return text('');
+  if (p === '/api/v2/torrents/categories') return { movies: { name: 'movies' }, tv: { name: 'tv' } };
   if (p === '/api/v2/transfer/info') return { dl_info_speed: 18_400_000, up_info_speed: 2_150_000, dl_rate_limit: 0, up_rate_limit: 5_000_000, connection_status: 'connected' };
   if (p === '/api/v2/torrents/info') {
     const states = ['downloading', 'downloading', 'stalledDL', 'queuedDL', 'metaDL', 'uploading', 'stalledUP', 'stoppedUP', 'uploading', 'error', 'stalledUP', 'stoppedUP'];
@@ -560,6 +572,8 @@ function deluge(headers, rpc) {
       });
       return reply({ connected: true, torrents, filters: {}, stats: { download_rate: 15_900_000, upload_rate: 2_240_000, max_download: -1, max_upload: 5000, num_connections: 87 } });
     }
+    case 'core.pause_torrents': case 'core.resume_torrents': case 'core.pause_session': case 'core.resume_session': case 'core.remove_torrent':
+      return reply(null);
     default: return reply(null, { message: `Unknown method ${rpc.method}`, code: 2 });
   }
 }
@@ -569,6 +583,9 @@ function adguard(url, method, headers) {
   if (!String(headers.authorization || '').startsWith('Basic ')) return null;
   const p = url.pathname;
   if (p === '/control/status') return { running: true, protection_enabled: true, protection_disabled_duration: 0, version: 'v0.107.52', dns_port: 53 };
+  if (p === '/control/safebrowsing/status') return { enabled: true };
+  if (p === '/control/parental/status') return { enabled: false };
+  if (method === 'POST' && /^\/control\/(cache_clear|filtering\/refresh|(safebrowsing|parental)\/(enable|disable))$/.test(p)) return {};
   if (p === '/control/stats') {
     const hours = Array.from({ length: 24 }, (_, i) => Math.round(900 + 700 * Math.sin(i / 3.5) ** 2 + (i % 5) * 60));
     const total = hours.reduce((a, b) => a + b, 0);
@@ -585,6 +602,92 @@ function adguard(url, method, headers) {
     };
   }
   if (p === '/control/protection' && method === 'POST') return {};
+  return undefined;
+}
+
+// Technitium DNS Server: a Bearer token, answers are HTTP 200 with a status field.
+function technitium(url, headers) {
+  if (!String(headers.authorization || '').startsWith('Bearer ')) return { status: 'invalid-token' };
+  const p = url.pathname;
+  if (p === '/api/settings/get') return { status: 'ok', response: { version: '15.5', enableBlocking: true } };
+  if (p === '/api/settings/temporaryDisableBlocking') return { status: 'ok', response: {} };
+  if (p === '/api/dashboard/stats/get') {
+    const hours = Array.from({ length: 24 }, (_, i) => Math.round(700 + 500 * Math.sin(i / 3) ** 2 + (i % 4) * 50));
+    const total = hours.reduce((a, b) => a + b, 0);
+    return {
+      status: 'ok',
+      response: {
+        stats: { totalQueries: total, totalBlocked: Math.round(total * 0.18), totalClients: 14, totalCached: Math.round(total * 0.4) },
+        mainChartData: { labels: hours.map((_, i) => `h${i}`), datasets: [
+          { label: 'Total', data: hours },
+          { label: 'Blocked', data: hours.map((h) => Math.round(h * 0.18)) },
+        ] },
+        topClients: [{ name: '192.168.1.40', hits: 4100, rateLimited: false }, { name: '192.168.1.52', hits: 2800, rateLimited: false }, { name: '192.168.1.77', hits: 990, rateLimited: false }],
+        topDomains: [{ name: 'api.example.com', hits: 1500 }, { name: 'cdn.example.net', hits: 1100 }, { name: 'time.example.org', hits: 800 }],
+        topBlockedDomains: [{ name: 'ads.tracker.example', hits: 700 }, { name: 'telemetry.example.com', hits: 480 }, { name: 'metrics.example.net', hits: 300 }],
+      },
+    };
+  }
+  return undefined;
+}
+
+// Blocky: no login. Statistics are fixed so screenshots come out the same each time.
+function blocky(url) {
+  const p = url.pathname;
+  if (p === '/api/blocking/status') return { enabled: true, autoEnableInSec: 0, disabledGroups: [] };
+  if (p === '/api/stats') {
+    return {
+      byResponseType: { RESOLVED: 5200, CACHED: 3100, BLOCKED: 1900, CUSTOMDNS: 120 },
+      cache: { entries: 2410 },
+      topDomains: [{ name: 'api.example.com', count: 1500 }, { name: 'cdn.example.net', count: 1100 }, { name: 'time.example.org', count: 800 }],
+      topBlockedDomains: [{ name: 'ads.tracker.example', count: 700 }, { name: 'telemetry.example.com', count: 480 }],
+      topClients: [{ name: '192.168.1.40', count: 4100 }, { name: '192.168.1.52', count: 2800 }],
+    };
+  }
+  if (p.startsWith('/api/blocking/') || p === '/api/lists/refresh' || p === '/api/cache/flush') return {};
+  return undefined;
+}
+
+// Prometheus: no login.
+function prometheus(url) {
+  const p = url.pathname;
+  const ok = (data) => ({ status: 'success', data });
+  if (p === '/api/v1/status/buildinfo') return ok({ version: '3.1.0' });
+  if (p === '/api/v1/targets') {
+    return ok({ activeTargets: [
+      { health: 'up', labels: { job: 'node', instance: 'nas.local:9100' } },
+      { health: 'up', labels: { job: 'node', instance: 'pi.local:9100' } },
+      { health: 'up', labels: { job: 'cadvisor', instance: 'nas.local:8080' } },
+      { health: 'down', labels: { job: 'blackbox', instance: 'router.local:9115' } },
+    ] });
+  }
+  if (p === '/api/v1/alerts') return ok({ alerts: [{ state: 'firing', labels: { alertname: 'TargetDown', severity: 'warning' } }] });
+  if (p === '/-/reload') return {};
+  return undefined;
+}
+
+// Grafana: a Bearer service account token.
+function grafana(url, headers) {
+  const p = url.pathname;
+  if (p === '/api/health') return { version: '11.2.0', database: 'ok' };
+  if (!String(headers.authorization || '').startsWith('Bearer ')) return null;
+  if (p === '/api/org') return { id: 1, name: 'Main Org.' };
+  if (p === '/api/search') return [{ title: 'Home server', folderTitle: 'General' }, { title: 'Network', folderTitle: 'General' }, { title: 'Media stack', folderTitle: 'Apps' }];
+  if (p === '/api/datasources') return [{ name: 'Prometheus', type: 'prometheus' }, { name: 'Loki', type: 'loki' }];
+  return undefined;
+}
+
+// Numa: no login.
+function numa(url) {
+  const p = url.pathname;
+  if (p === '/stats') {
+    return {
+      version: '0.14.0', uptime_secs: 86400,
+      queries: { total: 10300, forwarded: 4200, cached: 4100, local: 90, overridden: 0, blocked: 1900, errors: 12, refused: 0 },
+      blocking: { enabled: true, paused: false, domains_loaded: 98000, allowlist_size: 4 },
+    };
+  }
+  if (p.startsWith('/blocking/') || p === '/cache') return {};
   return undefined;
 }
 
@@ -764,6 +867,12 @@ function seerr(url) {
     return { results: Array.from({ length: 12 }, (_, i) => seerrMedia(i + (p.includes('upcoming') ? 5 : 0), type || (i % 2 ? 'tv' : 'movie'))) };
   }
   if (p === '/search') return { results: Array.from({ length: 8 }, (_, i) => seerrMedia(i, i % 2 ? 'tv' : 'movie')) };
+  const rated = p.match(/^\/(movie|tv)\/(\d+)\/ratings(combined)?$/);
+  if (rated) {
+    const n = Number(rated[2]);
+    const rt = { title: 'Invented', year: 2020, criticsScore: 55 + (n % 40), criticsRating: 'Fresh', audienceScore: 50 + (n % 45), audienceRating: 'Upright' };
+    return rated[1] === 'tv' ? rt : { rt, imdb: { title: 'Invented', criticsScore: 6 + (n % 30) / 10 } };
+  }
   const detail = p.match(/^\/(movie|tv)\/(\d+)$/);
   if (detail) {
     const m = seerrMedia(Number(detail[2]) - 9000, detail[1]);
@@ -824,6 +933,26 @@ export function handle(method, target, headers = {}, rpc = null) {
     url.pathname = url.pathname.slice(8);
     body = adguard(url, method, headers);
   }
+  else if (url.pathname.startsWith('/technitium/')) {
+    url.pathname = url.pathname.slice(11);
+    body = technitium(url, headers);
+  }
+  else if (url.pathname.startsWith('/blocky/')) {
+    url.pathname = url.pathname.slice(7);
+    body = blocky(url);
+  }
+  else if (url.pathname.startsWith('/prometheus/')) {
+    url.pathname = url.pathname.slice(11);
+    body = prometheus(url);
+  }
+  else if (url.pathname.startsWith('/grafana/')) {
+    url.pathname = url.pathname.slice(8);
+    body = grafana(url, headers);
+  }
+  else if (url.pathname.startsWith('/numa/')) {
+    url.pathname = url.pathname.slice(5);
+    body = numa(url);
+  }
   else if (url.pathname.startsWith('/myspeed/')) {
     url.pathname = url.pathname.slice(8);
     body = myspeed(url, method);
@@ -838,11 +967,11 @@ export function handle(method, target, headers = {}, rpc = null) {
   }
   else if (url.pathname.startsWith('/prowlarr/')) {
     url.pathname = url.pathname.slice(9);
-    body = headers['x-api-key'] === 'mock' ? prowlarr(url) : null;
+    body = headers['x-api-key'] === 'mock' ? prowlarr(url, method) : null;
   }
   else if (url.pathname.startsWith('/bazarr/')) {
     url.pathname = url.pathname.slice(7);
-    body = headers['x-api-key'] === 'mock' ? bazarr(url) : null;
+    body = headers['x-api-key'] === 'mock' ? bazarr(url, method) : null;
   }
   else if (url.pathname.startsWith('/tautulli/')) {
     url.pathname = url.pathname.slice(9);
@@ -889,6 +1018,11 @@ export function mockSettings(host, port, https = false) {
     dashdot: { ...service('/dashdot'), api_key: '', username: '', password: '' },
     myspeed: { ...service('/myspeed'), api_key: '' },
     adguard: { ...service('/adguard'), api_key: '', username: 'mock', password: 'mock' },
+    technitium: service('/technitium'),
+    blocky: { ...service('/blocky'), api_key: '' },
+    prometheus: { ...service('/prometheus'), api_key: '' },
+    grafana: service('/grafana'),
+    numa: { ...service('/numa'), api_key: '' },
     tmdb_key: 'mock',
     trakt_client_id: 'mock',
     sites_enabled: true,
